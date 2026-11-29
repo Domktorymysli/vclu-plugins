@@ -272,10 +272,14 @@ function plugin:addMeter(text, unit)
     return copyMeter(m)
 end
 
---- Remove a meter with its readings. @return true or nil, error
+--- Remove a meter with its readings: its id or whole name. @return true or nil, error
 function plugin:removeMeter(text)
     local m, err = find(text)
     if not m then return nil, err end
+    -- it takes the readings with it: the whole name or id, not a word of it
+    if m.id ~= slug(text) and key(m.name) ~= key(text) then
+        return nil, "podaj całą nazwę licznika do usunięcia: " .. m.name
+    end
     for i, x in ipairs(meters) do
         if x == m then table.remove(meters, i) break end
     end
@@ -611,6 +615,19 @@ end)
 --------------------------------------------------------------------------------
 
 local REFRESH = "Odśwież stronę, żeby zobaczyć zmianę."
+local AGAIN = 10   -- seconds for the second click on a cross
+
+-- A cross removes only when clicked again within AGAIN seconds: a slip of the finger removes nothing
+local function clickedTwice(k, what)
+    local t = now()
+    local p = state.pending
+    if p and p.key == k and t - p.at <= AGAIN then
+        state.pending = nil
+        return
+    end
+    state.pending = { key = k, at = t }
+    error("Kliknij krzyżyk jeszcze raz, żeby usunąć " .. what .. ".", 0)
+end
 
 function ui.build()
     if type(plugin.dashboard) ~= "function" then
@@ -663,6 +680,7 @@ function ui.build()
                 local list = readings[id] or {}
                 for i, r in ipairs(list) do
                     if tostring(r.t) == tostring(rid) then
+                        clickedTwice(id .. "/" .. tostring(rid), "odczyt " .. show(m, r.v) .. " z " .. plDate(dateOf(r.t)))
                         table.remove(list, i)
                         memo[id] = nil
                         save(id)
@@ -695,6 +713,9 @@ function ui.build()
                 if #(readings[mid] or {}) > 0 then
                     error("Najpierw usuń odczyty tego licznika", 0)
                 end
+                local m = find(mid)
+                if not m or m.id ~= mid then error("nie ma takiego licznika", 0) end
+                clickedTwice("meter/" .. mid, "licznik " .. m.name)
                 plugin:removeMeter(mid)
                 return REFRESH
             end,

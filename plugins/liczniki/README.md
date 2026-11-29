@@ -24,9 +24,10 @@ Każdy licznik ma swoją sekcję:
 - **Zużycie miesięcznie**: 12 miesięcy, obok każdego słupka ten sam miesiąc rok wcześniej;
 - **Odczyty**: od najnowszego, ze zużyciem od poprzedniego. Pole na dole dopisuje odczyt:
   `1234,5` (dzisiaj), `1234,5 20.11`, `1234,5 wczoraj`. Krzyżyk usuwa błędny odczyt.
+  Usuwa dopiero drugie kliknięcie w ciągu 10 sekund, pierwsze tylko pyta.
 
 Na dole sekcja **Liczniki**: pole dodaje licznik (`Gaz`, `Woda ogród m³`, `Podlicznik garaż kWh`),
-krzyżyk usuwa licznik bez odczytów. Po dodaniu albo usunięciu licznika odśwież stronę, żeby
+krzyżyk usuwa licznik bez odczytów, też dopiero po drugim kliknięciu. Po dodaniu albo usunięciu licznika odśwież stronę, żeby
 zobaczyć jego sekcję.
 
 ### Liczniki i jednostki
@@ -116,7 +117,7 @@ Tak samo można zapisywać odczyty z licznika, który vclu czyta sam, np. raz w 
 | | |
 |---|---|
 | `liczniki:addMeter(name, unit?)` | dodaje licznik; zwraca `{ id, name, unit, icon }` albo `nil, błąd` |
-| `liczniki:removeMeter(meter)` | usuwa licznik razem z odczytami |
+| `liczniki:removeMeter(meter)` | usuwa licznik razem z odczytami; tylko po id albo całej nazwie |
 | `liczniki:addReading(meter, value, date?)` | zapisuje odczyt; `{ date, value, used, days, replaced, text }` albo `nil, błąd` |
 | `liczniki:removeReading(meter, date?)` | usuwa odczyt z dnia albo ostatni |
 | `liczniki:meters()` | `{ id, name, unit, icon, readings, last = { date, v } }` |

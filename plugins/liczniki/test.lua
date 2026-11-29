@@ -44,7 +44,9 @@ local garaz = plugin:addMeter("Podlicznik garaż", "kwh")
 check("a unit given apart", garaz.unit == "kWh" and garaz.icon == "lightning-charge")
 local inny = plugin:addMeter("Licznik ciepłej wody")
 check("a hot water meter is water", inny.unit == "m³" and inny.icon == "droplet")
-plugin:removeMeter("licznik")
+_, err = plugin:removeMeter("licznik")
+check("a meter is removed only by its whole name", err == "podaj całą nazwę licznika do usunięcia: Licznik ciepłej wody" and #plugin:meters() == 4)
+check("by the whole name", plugin:removeMeter("licznik ciepłej wody") == true)
 local _, err = plugin:addMeter("GAZ")
 check("the same name twice is refused", err == "licznik „Gaz” już jest")
 _, err = plugin:addMeter("  ")
@@ -153,13 +155,27 @@ local ok, e = env.submit(DASH, "gaz_readings", "1000 wczoraj")
 check("a refused one says why", ok == false and e:find("mniejszy niż") ~= nil)
 check("a reading with a date", env.submit(DASH, "gaz_readings", "1175 26.11") and plugin:readings("gaz")[4].v == 1175)
 local n = #plugin:readings("gaz")
-list.opts.onDelete(list.getItems()[1].id)
-check("delete on the dashboard", #plugin:readings("gaz") == n - 1)
+local first = list.getItems()[1].id
+ok, e = pcall(list.opts.onDelete, first)
+check("one click on the cross asks again", not ok and e == "Kliknij krzyżyk jeszcze raz, żeby usunąć odczyt 1180,50 m³ z 27.11.2026."
+    and #plugin:readings("gaz") == n)
+ok, e = pcall(list.opts.onDelete, list.getItems()[2].id)
+check("a click on another one asks for that one", not ok and e:find("1175,00") ~= nil and #plugin:readings("gaz") == n)
+pcall(list.opts.onDelete, first)
+local clock = env.now
+env.now = env.now + 11
+ok = pcall(list.opts.onDelete, first)
+check("the second click after 10 s asks again", not ok and #plugin:readings("gaz") == n)
+ok = pcall(list.opts.onDelete, first)
+check("the second click within 10 s removes", ok and #plugin:readings("gaz") == n - 1)
+env.now = clock
 
 local meters = dash().widgets.meters
 ok, e = pcall(meters.opts.onDelete, "gaz")
 check("a meter with readings is not deleted from the dashboard", not ok and tostring(e):find("Najpierw usuń odczyty") and #plugin:meters() == 4)
-check("a meter without them is", meters.opts.onDelete("prad") and #plugin:meters() == 3 and dash().widgets.prad_readings == nil)
+ok, e = pcall(meters.opts.onDelete, "prad")
+check("a meter asks for the second click too", not ok and e == "Kliknij krzyżyk jeszcze raz, żeby usunąć licznik Prąd." and #plugin:meters() == 4)
+check("a meter without readings is removed on it", meters.opts.onDelete("prad") and #plugin:meters() == 3 and dash().widgets.prad_readings == nil)
 check("a meter added on the dashboard", env.submit(DASH, "meters", "Ciepło"):find("^Dodano Ciepło") and dash().widgets.cieplo_readings)
 check("meters list notes", meters.getItems()[1].note == "4 odczyty" and meters.getItems()[4].note == "bez odczytów")
 
