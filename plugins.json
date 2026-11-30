@@ -5,7 +5,7 @@
   "description": "Oficjalne pluginy dla Virtual CLU",
   "author": "Domktorymysli",
   "url": "https://github.com/Domktorymysli/vclu-plugins",
-  "updated": "2026-11-26T22:54:00Z",
+  "updated": "2026-11-30T22:05:25Z",
   "plugins": [
     {
       "id": "weather",
@@ -31,7 +31,7 @@
     {
       "id": "example",
       "name": "Example Plugin",
-      "version": "2.2.0",
+      "version": "2.3.0",
       "description": "Przykładowy plugin - szablon do tworzenia własnych pluginów",
       "author": "vCLU Team",
       "path": "plugins/example",
@@ -43,10 +43,10 @@
       "requires": {
         "vclu": ">=1.0.0"
       },
-      "tag": "example-v2.2.0",
+      "tag": "example-v2.3.0",
       "sha256": {
-        "plugin.json": "810dc2c3a7170750de225e744ffef9f0a4abf08fee07c1784d0118ccfeb2434e",
-        "init.lua": "719b77d023c990d3606eb9b91bcfe6fa6d2f5adea026fe0e89a6b91857f5070b"
+        "plugin.json": "3ec904328117c4bf7db6a47d77a06cef017fa045d1137faaf5a59cf20db9c53a",
+        "init.lua": "214e207e9e71d9cb554e8a66d669b1592029087cf2197cf1ab4bbd0707999509"
       }
     },
     {
