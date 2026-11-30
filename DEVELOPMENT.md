@@ -58,6 +58,9 @@ plugin:kvHas(key)
 plugin:kvList(prefix)
 plugin:kvGetAll()
 
+-- Wizard sign-in (vclu 1.14+): show{code|qr}, done{token = t} saves secrets
+plugin:login(function(cfg, show, done) end)
+
 -- Another plugin: read-only, its sensors and controls
 local other = Plugin.getPlugin("@jan/other-plugin")
 ```
@@ -846,6 +849,16 @@ Assistant read those. vclu masks the plugin's secret values as `***` in what it 
 A secret shorter than 4 characters (a PIN) is masked only where it stands alone, not inside a
 longer word or number.
 
+### Sign-in from the wizard
+
+`plugin:login(fn)` (vclu 1.14+) adds a "Sign in" button to the wizard. `fn(cfg, show, done)`
+gets the saved config; `show{code = "ABCD-1234", url = "https://..."}` or `show{qr = text}`
+(with an optional `hint`) shows it in the panel, a later `show` replaces it; `done{token = t}`
+saves the fields as the plugin's secrets (read with `plugin:secret`), `done(nil, err)` shows
+`err`. Both return false once the sign-in is cancelled or 5 minutes have passed: stop polling then.
+Check `plugin:has("login")` to keep the plugin working on an older vclu. `plugins/example` has
+a demo without a network and a sketch of the OAuth device-code flow (RFC 8628) in its README.
+
 ### Persistence (KV Store)
 
 Persistent key-value storage for plugin state across restarts.
@@ -1323,7 +1336,8 @@ lua plugins/musiccast/test.lua
 
 The harness is plain Lua with `setmetatable`, so check in the test that the
 plugin does not use it and that methods sit on the instance
-(`rawget(obj, "on")`). See `plugins/musiccast/test.lua`.
+(`rawget(obj, "on")`). See `plugins/musiccast/test.lua`; `env.login(plugin, cfg)` presses
+"Sign in" (`plugins/example/test.lua`).
 
 ## Creating a New Plugin
 
