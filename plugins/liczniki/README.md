@@ -5,7 +5,7 @@ Modbusa. Wpisujesz stan z telefonu (albo mówisz asystentowi „gaz 1234,5”), 
 odczyty, średnie zużycie dziennie i wykres zużycia miesięcznie z porównaniem do roku wcześniej.
 Wszystko jest zapisane w pluginie i przetrwa restart vclu. Plugin nie potrzebuje uprawnień.
 
-Wymaga vclu 1.13. Wykres miesięczny pojawia się od vclu 1.14, wcześniej są odczyty bez wykresu.
+Wymaga vclu 1.14 (wykres zużycia miesięcznego).
 
 ## Dashboard
 

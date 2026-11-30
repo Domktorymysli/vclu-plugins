@@ -5,7 +5,7 @@
   "description": "Meters read by hand (gas, water, a sub-meter, electricity): readings, usage per month on a chart, CSV export, actions for agents and voice",
   "api": 2,
   "requires": {
-    "vclu": ">=1.13.0"
+    "vclu": ">=1.14.0"
   },
   "permissions": {},
   "author": "vCLU",
