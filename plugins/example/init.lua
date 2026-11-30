@@ -16,7 +16,7 @@
 
 local plugin = Plugin:new("example", {
     name = "Example Plugin",
-    version = "2.2.0",
+    version = "2.3.0",
     description = "Example plugin showcasing vCLU API v2 with expose support"
 })
 
@@ -32,6 +32,57 @@ local state = {
     value = 0,
     status = "unknown"
 }
+
+--------------------------------------------------------------------------------
+-- PRZYKŁAD: Logowanie z kreatora (plugin:login, vclu 1.14+)
+--------------------------------------------------------------------------------
+-- Kreator pokazuje przycisk „Zaloguj”: panel wyświetla to, co dał show(),
+-- a done({ token = ... }) zapisuje token jako sekret pluginu.
+-- To tryb demo bez sieci: logowanie kończy się samo po loginDelay sekund.
+-- Prawdziwa usługa (OAuth device code, RFC 8628) - szkic w README.
+
+local CODE_CHARS = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789"
+
+local function randomCode(n)
+    local out = {}
+    for i = 1, n do
+        local k = math.random(#CODE_CHARS)
+        out[i] = CODE_CHARS:sub(k, k)
+    end
+    return table.concat(out)
+end
+
+-- Sam token nigdy nie trafia do logów, tylko jego długość
+local function reportToken()
+    local token = plugin:secret("token")
+    if token then
+        plugin:log("info", "Zalogowano, token ma " .. #token .. " znaków")
+    end
+end
+
+-- Starsze vclu nie ma plugin:login: plugin działa dalej, bez logowania
+if plugin:has("login") then
+    plugin:login(function(cfg, show, done)
+        local code = randomCode(4) .. "-" .. randomCode(4)
+        local delay = plugin:coerceNumber(cfg.loginDelay, 20)
+
+        if cfg.loginMode == "qr" then
+            -- QR z dowolnego tekstu (do 1024 bajtów); obrazek rysuje panel
+            show({ qr = "vclu-demo:" .. code, hint = "Demo: zalogujesz się sam za " .. delay .. " s" })
+        else
+            -- Kod do przepisania; prawdziwa usługa daje też url = "https://..."
+            show({ code = code, hint = "Demo: zalogujesz się sam za " .. delay .. " s" })
+        end
+
+        -- Tu prawdziwy plugin odpytywałby usługę, aż użytkownik potwierdzi
+        plugin:setTimeout(delay * 1000, function()
+            -- false: logowanie anulowane albo minął czas
+            if done({ token = "demo-" .. randomCode(32) }) then
+                reportToken()
+            end
+        end)
+    end)
+end
 
 --------------------------------------------------------------------------------
 -- INITIALIZATION
@@ -79,6 +130,9 @@ plugin:onInit(function(config)
             if sensor and sensor._notify then sensor:_notify() end
         end
     )
+
+    -- Token z wcześniejszego logowania (plugin:login wyżej)
+    reportToken()
 
     -- If enabled, setup polling
     if enabled and config.apiUrl then

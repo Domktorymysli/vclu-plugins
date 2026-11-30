@@ -1,7 +1,7 @@
 {
   "id": "example",
   "name": "Example Plugin",
-  "version": "2.2.0",
+  "version": "2.3.0",
   "author": "vCLU Team",
   "license": "MIT",
   "description": "Przykładowy plugin pokazujący jak pisać własne pluginy dla vCLU z expose API",
@@ -53,6 +53,22 @@
       "type": "boolean",
       "default": true,
       "description": "Czy plugin aktywny"
+    },
+    "loginMode": {
+      "type": "string",
+      "enum": [
+        "code",
+        "qr"
+      ],
+      "default": "code",
+      "description": "Logowanie demo (vclu 1.14+): code = kod do przepisania, qr = kod QR"
+    },
+    "loginDelay": {
+      "type": "number",
+      "default": 20,
+      "min": 5,
+      "max": 120,
+      "description": "Logowanie demo: po ilu sekundach kończy się samo"
     }
   },
   "exports": {

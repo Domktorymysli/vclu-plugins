@@ -190,6 +190,39 @@ function M.install(opts)
     function Plugin:secret(name) return env.secrets[name] end
     function Plugin:discover(fn) self._discover = fn end
     function Plugin:moduleCode(fn) self._moduleCode = fn end
+    function Plugin:login(fn) self._login = fn end
+
+    --- Press "Sign in" as the wizard does: fn(cfg, show, done) with the saved config.
+    -- Returns the sign-in { shown, state = "pending"|"done"|"error", err }; done's secrets
+    -- become env.secrets. After done or env.cancelLogin, show and done return false.
+    function env.login(plugin, cfg)
+        local l = { state = "pending" }
+        env.lastLogin = l
+        local function show(s)
+            if type(s) ~= "table" or not (s.qr or s.code) then error("show needs qr or code", 2) end
+            if s.url ~= nil and tostring(s.url):sub(1, 8) ~= "https://" then error("show: url is an https:// link", 2) end
+            if l.state ~= "pending" then return false end
+            l.shown = s
+            return true
+        end
+        local function done(secrets, e)
+            if l.state ~= "pending" then return false end
+            if e ~= nil or type(secrets) ~= "table" then
+                l.state, l.err = "error", tostring(e)
+                return true
+            end
+            for k, v in pairs(secrets) do
+                if type(v) ~= "string" or v == "" then l.state, l.err = "error", "secret " .. k .. " is text"; return true end
+            end
+            for k, v in pairs(secrets) do env.secrets[k] = v end
+            l.state = "done"
+            return true
+        end
+        local ok, e = pcall(plugin._login, cfg or {}, show, done)
+        if not ok then done(nil, e) end
+        return l
+    end
+    function env.cancelLogin() if env.lastLogin then env.lastLogin.state = "cancelled" end end
 
     function Plugin:upsertObject(path, data) env.objects[path] = data end
 
