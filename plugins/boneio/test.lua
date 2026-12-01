@@ -3,140 +3,175 @@
 -- Run from the repository root:
 --   lua plugins/boneio/test.lua
 --
--- A fake broker: blk8c7df0 announces two outputs, a cover, a binary input, a button
--- and a sensor the way boneIO Black 1.6 does (topics from its app_black source).
+-- testdata/boneio-1.6.6.txt is what boneIO Black 1.6.6 (app_black, run off-device) published
+-- on its broker: its Home Assistant announcements and states, with fake Modbus devices
+-- (SDM630, SHT30, Thessla Green) from its BONEIO_DEV API. One "topic payload" per line.
 
 local here = arg[0]:match("^(.*)[/\\][^/\\]+$") or "."
 local harness = dofile(here .. "/../../test/harness.lua")
 local check = harness.check
 
+local capture = {}
+for line in io.lines(here .. "/testdata/boneio-1.6.6.txt") do
+    local topic, payload = line:match("^(%S+) (.*)$")
+    if topic then capture[#capture + 1] = { topic, payload } end
+end
+
 local env = harness.install({})
 local plugin = dofile(here .. "/init.lua")
 plugin._init({})
-
-check("subscribes to boneio and to the discovery", env.subscriptions["boneio/#"] ~= nil
+check("subscribes to boneio and to the announcements", env.subscriptions["boneio/#"] ~= nil
     and env.subscriptions["homeassistant/+/+/+/config"] ~= nil)
-
-local S = "blk8c7df0"
-local P = "boneio/" .. S
-local DEVICE = '"device":{"identifiers":["' .. P .. '"],"manufacturer":"boneIO","model":"boneIO Black 32x10","name":"boneIO Black"'
-
-local function announce(component, id, stateTopic, extra, area)
-    local dev = DEVICE .. (area and (',"suggested_area":"' .. area .. '"') or "") .. "}"
-    env.mqttSend("homeassistant/" .. component .. "/" .. S .. "/" .. id .. "/config",
-        '{"name":' .. (extra or ('"' .. id .. '"')) .. ',"state_topic":"' .. stateTopic .. '",' .. dev .. '}')
-end
-
--- retained, as the broker hands them over on subscribe
-env.mqttSend(P .. "/state", "online")
-env.mqttSend(P .. "/output/out01", '{"state": "ON"}')
-env.mqttSend(P .. "/output/out02", '{"state": "OFF"}')
-env.mqttSend(P .. "/cover/cover01/state", "closed")
-env.mqttSend(P .. "/cover/cover01/pos", '{"position": 0}')
-env.mqttSend(P .. "/input/in05", "pressed")
-env.mqttSend(P .. "/sensor/temp1", '{"state": 21.5}')
-announce("light", "out01", P .. "/output/out01", '"Salon sufit"', "Salon")
-announce("switch", "out02", P .. "/output/out02", '"Gniazdko"')
-announce("cover", "cover01", P .. "/cover/cover01/state", '"Roleta salon"', "Salon")
-announce("binary_sensor", "in05", P .. "/input/in05", '"Kontaktron"')
-announce("event", "in01", P .. "/input/in01", "null")
-announce("sensor", "temp1", P .. "/sensor/temp1", '"Temperatura"')
 -- someone else's announcement on the same broker
-env.mqttSend("homeassistant/switch/0x1234/relay/config",
-    '{"name":"Z2M","state_topic":"zigbee2mqtt/x","device":{"manufacturer":"IKEA"}}')
--- a click left on the broker before vclu started
-env.mqttSend(P .. "/input/in01", '{"event_type": "single"}')
+env.mqttSend("homeassistant/switch/0x1234/relay/config", '{"name":"Z2M","state_topic":"zigbee2mqtt/x/state"}')
+for _, m in ipairs(capture) do env.mqttSend(m[1], m[2]) end
+
+local S = "blk5100a1"
+local P = "boneio/" .. S
+local function lastPublish() return env.published[#env.published] or {} end
 
 --------------------------------------------------------------------------------
--- Factory and states
+-- Everything announced, mapped
+--------------------------------------------------------------------------------
+
+local all = plugin:entities()
+local byId, types = {}, {}
+for _, e in ipairs(all) do
+    byId[e.id] = e
+    types[e.type or "-"] = (types[e.type or "-"] or 0) + 1
+end
+check("every boneIO announcement, nobody else's", #all == 75 and byId["relay"] == nil)
+check("lights (outputs and a group)", byId.salon_sufit.type == "light" and byId.salon_wszystko.type == "light")
+check("a switch, a valve, a schedule, a virtual switch", byId.gniazdko.type == "switch" and byId.grzejnik_salon.type == "switch"
+    and byId.podlewanie_rano.type == "switch" and byId.tryb_goscie.type == "switch")
+check("a cover, a thermostat, an input", byId.roleta_salon.type == "cover" and byId.termostat_salon.type == "climate"
+    and byId.kontaktron_taras.type == "binary_sensor")
+check("Modbus: meter, sensor, recuperator", byId["125_sdm630_voltagephase1"].type == "number"
+    and byId["125_sht30_temperature"].type == "temperature" and byId["125_thessla_manualspeedstatus"].type == "number")
+check("one id announced twice keeps both", byId["125_thessla_operationmode"].kind == "binary_sensor"
+    and byId["125_thessla_operationmode_number"].kind == "number")
+check("a Modbus switch without a command is read-only", byId["125_thessla_wintersummermodestatus"].type == "binary_sensor")
+check("a sensor that is not a number is not exposed", byId["podlewanie_rano_next_fire"] == nil
+    or byId["podlewanie_rano_next_fire"].type == nil)
+check("buttons and diagnostics are not exposed", byId.przycisk_salon.type == nil and byId.cpu_usage.type == nil
+    and byId.security_alert.type == nil)
+check("names, rooms, paths", byId.salon_sufit.name == "Salon sufit" and byId.salon_sufit.area == "Salon"
+    and byId.salon_sufit.path == "boneio.blk5100a1_salon_sufit")
+check("a Modbus entity is named with its device", byId["125_sht30_temperature"].name:find("SHT30", 1, true) ~= nil
+    and byId.salon_sufit.name == "Salon sufit")
+check("a read-only number", byId["125_sht30_temperature"].readonly == nil and byId["125_sdm630_voltagephase1"].readonly == true)
+
+--------------------------------------------------------------------------------
+-- States and commands
 --------------------------------------------------------------------------------
 
 local black = plugin:device(S)
 check("same serial, same device", plugin:device({ serial = S }) == black)
-check("bad serial is an error", not pcall(plugin.device, plugin, "boneio/x y"))
-check("bad id is an error", not pcall(black.output, black, "out 1"))
+check("bad serial or id is an error", not pcall(plugin.device, plugin, "a b") and not pcall(black.entity, black, "x y"))
 check("no setmetatable", io.open(here .. "/init.lua"):read("a"):find("setmetatable%s*%(") == nil)
-check("online from its state topic", black:isOnline() == true)
+check("online", black:isOnline() == true and black:entity("salon_sufit"):isOnline())
 
-local lamp, plug = black:output("out01"), black:output("out02")
-check("same output, same object", black:output("out01") == lamp)
-check("retained state reaches an object created later", lamp:getValue() == 1 and plug:getValue() == 0)
-
+local lamp = black:entity("salon_sufit")
+check("same entity, same object", black:entity("salon_sufit") == lamp and byId.salon_sufit.object == lamp)
+check("light state from its topic", lamp:getValue() == 0)
+lamp:switchOn()
+check("switchOn publishes payload_on to its command topic", lastPublish().topic == P .. "/cmd/output/salon_sufit/set"
+    and lastPublish().payload == "ON")
+check("and waits for the state", lamp:getValue() == 0)
 local seen = {}
-local off = plug:onChange(function(v, old) seen[#seen + 1] = { v, old } end)
-plug:switchOn()
-local last = env.published[#env.published]
-check("switchOn publishes ON to cmd/output/<id>/set", last.topic == P .. "/cmd/output/out02/set" and last.payload == "ON")
-check("and does not assume the state", plug:getValue() == 0)
-env.mqttSend(P .. "/output/out02", '{"state": "ON"}')
-check("the state comes back", plug:isOn() and seen[1][1] == 1 and seen[1][2] == 0)
-plug:toggle()
-check("toggle", env.published[#env.published].payload == "TOGGLE")
-plug:set(nil, 0)
-check("set(_, 0) switches off", env.published[#env.published].payload == "OFF")
-off()
-env.mqttSend(P .. "/output/out02", '{"state": "OFF"}')
-check("unsubscribed callback is quiet", #seen == 1)
+lamp:onChange(function(v, old) seen[#seen + 1] = { v, old } end)
+env.mqttSend(P .. "/output/salon_sufit", '{"state": "ON"}')
+check("the state comes back", lamp:isOn() and seen[1][1] == 1 and seen[1][2] == 0)
 
-local cover = black:cover("cover01")
-check("cover position from retained pos", cover:getPosition() == 0 and cover:getValue() == 0 and cover:getState() == 0)
-cover:setPosition(42.4)
-last = env.published[#env.published]
-check("setPosition publishes to cmd/cover/<id>/pos", last.topic == P .. "/cmd/cover/cover01/pos" and last.payload == "42")
-cover:setPosition(150)
-check("position clamped", env.published[#env.published].payload == "100")
+black:entity("salon_wszystko"):switchOff()
+check("a group has its own command", lastPublish().topic == P .. "/cmd/group/salon_wszystko/set")
+check("the valve's state", black:entity("grzejnik_salon"):getValue() == 0)
+black:entity("tryb_goscie"):toggle()
+check("toggle of a virtual switch", lastPublish().topic == P .. "/cmd/virtual_switch/tryb_goscie/set" and lastPublish().payload == "ON")
+
+local cover = black:entity("roleta_salon")
+check("cover position and movement", cover:getPosition() == 100 and cover:getState() == 0)
+cover:setPosition(30.4)
+check("setPosition", lastPublish().topic == P .. "/cmd/cover/roleta_salon/pos" and lastPublish().payload == "30")
 cover:stop()
-last = env.published[#env.published]
-check("stop publishes STOP", last.topic == P .. "/cmd/cover/cover01/set" and last.payload == "STOP")
-env.mqttSend(P .. "/cover/cover01/state", "opening")
-check("movement up while opening", cover:getState() == 1)
-env.mqttSend(P .. "/cover/cover01/pos", '{"position": 60}')
-env.mqttSend(P .. "/cover/cover01/state", "open")
-check("position and stop", cover:getPosition() == 60 and cover:getState() == 0)
+check("stop", lastPublish().topic == P .. "/cmd/cover/roleta_salon/set"
+    and tostring(lastPublish().payload):upper() == "STOP")
+env.mqttSend(P .. "/cover/roleta_salon/state", "closing")
+env.mqttSend(P .. "/cover/roleta_salon/pos", '{"position": 85}')
+check("moving down", cover:getState() == 2 and cover:getValue() == 85)
 
-local contact = black:input("in05")
-check("binary input from retained pressed", contact:getValue() == 1)
-env.mqttSend(P .. "/input/in05", "released")
-check("released", contact:getValue() == 0)
+local thermostat = black:entity("termostat_salon")
+check("thermostat: room temperature, target, mode", thermostat:getValue() == 21.5 and thermostat:getTarget() == 21
+    and thermostat:getMode() == "heat" and thermostat:getAction() == "idle")
+thermostat:setSetpoint(22.5)
+check("setSetpoint", lastPublish().topic == P .. "/cmd/climate/termostat_salon/temperature/set" and lastPublish().payload == "22.5")
+thermostat:setMode("off")
+check("setMode", lastPublish().topic == P .. "/cmd/climate/termostat_salon/mode/set" and lastPublish().payload == "off")
 
-local button = black:input("in01")
+local duration = black:entity("pompa_ogrod_duration")
+check("a number", duration:getValue() == 300)
+duration:setValue(600)
+check("a number is written", lastPublish().topic == P .. "/cmd/output/pompa_ogrod/set_duration" and lastPublish().payload == "600")
+
+local volts = black:entity("125_sdm630_voltagephase1")
+check("a Modbus value from its field, rounded", type(volts:getValue()) == "number"
+    and volts:getValue() == math.floor(volts:getValue() * 100 + 0.5) / 100)
+env.mqttSend(P .. "/modbus/125_sdm630/0", '{"voltage_phase1": 231.456, "voltage_phase2": 230.1}')
+check("one topic, many entities", volts:getValue() == 231.46 and black:entity("125_sdm630_voltagephase2"):getValue() == 230.1)
+check("a Modbus device has its own availability", volts:isOnline())
+env.mqttSend(P .. "/modbus/125_sdm630/state", "offline")
+check("and goes offline alone", not volts:isOnline() and lamp:isOnline())
+
+local contact = black:entity("kontaktron_taras")
+check("binary input", contact:getValue() == 0)
+env.mqttSend(P .. "/input/kontaktron_taras", "pressed")
+check("pressed", contact:getValue() == 1)
+
 local clicks = {}
-button:onEvent(function(kind, duration) clicks[#clicks + 1] = { kind, duration } end)
-check("a click left on the broker is not replayed", #clicks == 0)
-env.mqttSend(P .. "/input/in01", '{"event_type": "long", "duration": 1.2}')
+black:entity("przycisk_salon"):onEvent(function(kind, d) clicks[#clicks + 1] = { kind, d } end)
+env.mqttSend(P .. "/input/przycisk_salon", '{"event_type": "long", "duration": 1.2}')
 check("a live click reaches onEvent", clicks[1] and clicks[1][1] == "long" and clicks[1][2] == 1.2)
 
-check("sensor value from JSON state", black:sensor("temp1"):getValue() == 21.5)
-env.mqttSend(P .. "/sensor/temp1", "22")
-check("or a plain number", black:sensor("temp1"):getValue() == 22)
-
 env.mqttSend(P .. "/state", "offline")
-check("its last will marks it offline", black:isOnline() == false and lamp:isOnline() == false)
+check("its last will", black:isOnline() == false and not lamp:isOnline())
 
 --------------------------------------------------------------------------------
--- Wizard: discover from the announcements
+-- Kept across a restart: the objects are there before the broker sends anything
 --------------------------------------------------------------------------------
 
+env.runTimers()
+check("the announcements are kept", type(env.kv.catalog) == "table" and env.kv.catalog[S .. "/salon_sufit"] ~= nil)
+env.mqttSend("homeassistant/switch/" .. S .. "/gniazdko/config", "")
+env.runTimers()
+check("a removed one is dropped", env.kv.catalog[S .. "/gniazdko"] == nil)
+
+local kept = env.kv.catalog
+plugin._cleanup()
+env = harness.install({})
+env.kv.catalog = kept
+plugin = dofile(here .. "/init.lua")
+plugin._init({})
+check("after a restart, before any message", #plugin:entities() == 74)
+local lamp2 = plugin:device(S):entity("salon_sufit")
+check("no value yet", lamp2:getValue() == nil)
+env.mqttSend(P .. "/output/salon_sufit", '{"state": "ON"}')
+check("the first state fills it", lamp2:getValue() == 1)
+
+--------------------------------------------------------------------------------
+-- Wizard
+--------------------------------------------------------------------------------
+
+for _, m in ipairs(capture) do env.mqttSend(m[1], m[2]) end
 local rows, err
 plugin._discover({}, function(r, e) rows, err = r, e end)
 check("discover answers", rows ~= nil and err == nil)
-check("only boneIO's entities", rows and #rows == 6)
-local byId = {}
-for _, r in ipairs(rows or {}) do byId[r.id] = r end
-local r1 = byId["blk8c7df0_out01"]
-check("a light output with its name and room", r1 and r1.kind == "output" and r1.expose == "light"
-    and r1.name == "Salon sufit" and r1.area == "Salon")
-check("a cover", byId["blk8c7df0_cover01"] and byId["blk8c7df0_cover01"].expose == "cover")
-check("an event input is a button, named after the device", byId["blk8c7df0_in01"]
-    and byId["blk8c7df0_in01"].kind == "button" and byId["blk8c7df0_in01"].name == "boneIO Black")
-check("a sensor", byId["blk8c7df0_temp1"] and byId["blk8c7df0_temp1"].expose == "number")
-check("outputs first", rows[1].kind == "output")
+local rowById = {}
+for _, r in ipairs(rows or {}) do rowById[r.entity] = r end
+check("every kind the wizard knows, without the update entity", rows and #rows == 74 and rowById.firmware == nil)
+check("lights first", rows[1].kind == "light")
+check("a suggestion per row", rowById.salon_sufit.expose == "light" and rowById.przycisk_salon.expose == "none"
+    and rowById.cpu_usage.expose == "none")
 
-env.mqttSend("homeassistant/sensor/" .. S .. "/temp1/config", "")
-plugin._discover({}, function(r) rows = r end)
-check("a removed announcement is gone", #rows == 5)
-
--- a fresh plugin with nothing announced says where to look
 plugin._cleanup()
 local none, noneErr
 plugin._discover({}, function(r, e) none, noneErr = r, e end)
@@ -149,57 +184,63 @@ check("nothing announced says why", none == nil and tostring(noneErr):find("MQTT
 env = harness.install({})
 plugin = dofile(here .. "/init.lua")
 plugin._init({})
-env.mqttSend(P .. "/output/out01", '{"state": "OFF"}')
+for _, m in ipairs(capture) do env.mqttSend(m[1], m[2]) end
+
+local function run(code, dout)
+    local exposed = {}
+    local sandbox = {
+        Plugin = { getPlugin = function(id) return id == plugin.id and plugin or nil end },
+        _ = { get = function(_, p) return p == "CLU221000002.DOU0001" and dout or nil end },
+        expose = function(obj, kind, o) exposed[#exposed + 1] = { obj = obj, kind = kind, opts = o } end,
+        Logger = { warn = function() end },
+        ipairs = ipairs, string = string, tostring = tostring,
+    }
+    local fn, loadErr = load(code, "module", "t", sandbox)
+    if not fn then print(loadErr) print(code) return nil end
+    local ok, runErr = pcall(fn)
+    if not ok then print(runErr) print(code) return nil end
+    return exposed
+end
+
+local everything = run(plugin._moduleCode({ mode = "all" }, {}))
+check("mode all: the loop exposes every entity that has a type", everything and #everything == types.light + types.switch
+    + types.cover + types.climate + types.binary_sensor + types.number + (types.temperature or 0) + (types.humidity or 0))
 
 local mrows = {
-    { id = "blk8c7df0_out01", serial = S, kind = "output", entity = "out01", name = 'Salon "sufit"\n]]', area = "Salon",
-      expose = "light", bind = "CLU221000002.DOU0001" },
-    { id = "blk8c7df0_cover01", serial = S, kind = "cover", entity = "cover01", name = "Roleta", expose = "cover" },
-    { id = "blk8c7df0_in05", serial = S, kind = "input", entity = "in05", name = "Kontaktron", expose = "binary_sensor" },
-    { id = "blk8c7df0_in01", serial = S, kind = "button", entity = "in01", name = "Przycisk", expose = "none" },
-    { id = "blk8c7df0_cover01", serial = S, kind = "cover", entity = "cover01", name = "Roleta", expose = "light" },
-    { id = "evil", serial = 'x") os.exit() --', kind = "output", entity = "out1", name = "x", expose = "switch" },
+    { id = "blk5100a1_salon_sufit", serial = S, kind = "light", entity = "salon_sufit", name = 'Salon "sufit"\n]]',
+      area = "Salon", expose = "light", bind = "CLU221000002.DOU0001" },
+    { id = "blk5100a1_roleta_salon", serial = S, kind = "cover", entity = "roleta_salon", name = "Roleta", expose = "cover" },
+    { id = "blk5100a1_125_sht30_temperature", serial = S, kind = "sensor", entity = "125_sht30_temperature",
+      name = "Temperatura", expose = "temperature" },
+    { id = "blk5100a1_przycisk_salon", serial = S, kind = "event", entity = "przycisk_salon", name = "Przycisk", expose = "none" },
+    { id = "blk5100a1_roleta_salon", serial = S, kind = "cover", entity = "roleta_salon", name = "Roleta", expose = "light" },
+    { id = "evil", serial = 'x") os.exit() --', kind = "light", entity = "a", name = "x", expose = "light" },
 }
-local code = plugin._moduleCode({}, mrows)
+local code = plugin._moduleCode({ mode = "each" }, mrows)
 check("one device per serial", select(2, code:gsub("boneio:device", "")) == 1)
-check("the bind helper when an output binds", code:find("local function bind") ~= nil)
-check("a button is a hint, not code", code:find('%-%- Przycisk: black1:input%("in01"%)') ~= nil)
+check("a button is a hint, not code", code:find('%-%- Przycisk: black1:entity%("przycisk_salon"%)') ~= nil)
+check("a bind comes after every expose", code:find("bind%(salon_sufit") > code:find('expose%(black1:entity%("125_sht30_temperature"%)'))
 check("a serial that is not one is left out", code:find("os.exit", 1, true) == nil)
+check("no local per entity, only for one that binds", select(2, code:gsub("\nlocal [%w_]+ =", "")) == 2
+    and code:find('expose(black1:entity("roleta_salon"), "cover"', 1, true) ~= nil)
 
 local dout = { _v = 1, _cbs = {} }
 function dout:getValue() return self._v end
 function dout:onChange(cb) self._cbs[#self._cbs + 1] = cb end
 function dout:switchOn() self._v = 1 for _, cb in ipairs(self._cbs) do cb(1) end end
 function dout:switchOff() self._v = 0 for _, cb in ipairs(self._cbs) do cb(0) end end
-
-local exposed = {}
-local sandbox = {
-    Plugin = { getPlugin = function(id) return id == plugin.id and plugin or nil end },
-    _ = { get = function(_, p) return p == "CLU221000002.DOU0001" and dout or nil end },
-    expose = function(obj, kind, o) exposed[#exposed + 1] = { obj = obj, kind = kind, opts = o } end,
-    Logger = { warn = function() end },
-    string = string, tostring = tostring,
-}
-local fn, loadErr = load(code, "module", "t", sandbox)
-check("the module compiles", fn ~= nil)
-if not fn then print(loadErr) print(code) end
-local ok, runErr = pcall(fn)
-check("the module runs", ok)
-if not ok then print(runErr) print(code) end
-check("light, cover and contact exposed; a cover is never a light", #exposed == 3 and exposed[1].kind == "light"
-    and exposed[2].kind == "cover" and exposed[3].kind == "binary_sensor" and exposed[3].opts.readonly == true)
-check("a quote and a newline in a name come out as typed", exposed[1].opts.name == mrows[1].name)
-check("path from the row id", exposed[1].opts.path == "boneio.blk8c7df0_out01")
-
--- bind: the output was off (retained), the DOUT on: the DOUT decides at the start
-last = env.published[#env.published]
-check("at the start the output follows the DOUT", last and last.topic == P .. "/cmd/output/out01/set" and last.payload == "ON")
-env.mqttSend(P .. "/output/out01", '{"state": "ON"}')
 local n = #env.published
+local exposed = run(code, dout)
+check("light, cover, temperature; a cover is never a light", exposed and #exposed == 3 and exposed[1].kind == "light"
+    and exposed[2].kind == "cover" and exposed[3].kind == "temperature" and exposed[3].opts.readonly == true)
+check("a quote and a newline in a name come out as typed", exposed and exposed[1].opts.name == mrows[1].name)
+check("bind: the light (off) follows the DOUT (on) at the start", #env.published == n + 1
+    and lastPublish().topic == P .. "/cmd/output/salon_sufit/set" and lastPublish().payload == "ON")
+env.mqttSend(P .. "/output/salon_sufit", '{"state": "ON"}')
 dout:switchOff()
-check("the DOUT switches the output", #env.published == n + 1 and env.published[#env.published].payload == "OFF")
-env.mqttSend(P .. "/output/out01", '{"state": "OFF"}')
-env.mqttSend(P .. "/output/out01", '{"state": "ON"}')   -- the wall button on boneIO
-check("the output switches the DOUT", dout:getValue() == 1)
+check("the DOUT switches the light", lastPublish().payload == "OFF")
+env.mqttSend(P .. "/output/salon_sufit", '{"state": "OFF"}')
+env.mqttSend(P .. "/output/salon_sufit", '{"state": "ON"}')   -- the wall button on boneIO
+check("the light switches the DOUT", dout:getValue() == 1)
 
 os.exit(harness.report())

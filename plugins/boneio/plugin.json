@@ -1,8 +1,8 @@
 {
   "id": "boneio",
   "name": "boneIO",
-  "version": "0.1.0",
-  "description": "boneIO Black controllers over MQTT: relays, covers, inputs and sensors, with a wizard that finds them from their Home Assistant discovery",
+  "version": "0.2.0",
+  "description": "boneIO Black controllers over MQTT: everything they announce (outputs, covers, inputs, buttons, sensors, Modbus, thermostats), with a wizard",
   "api": 2,
   "requires": {
     "vclu": ">=1.13.0"

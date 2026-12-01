@@ -1,56 +1,206 @@
 {
   "code": true,
+  "settings": {
+    "mode": {
+      "type": "enum",
+      "options": [
+        "each",
+        "all"
+      ],
+      "default": "each",
+      "required": true,
+      "optionLabels": {
+        "each": {
+          "pl": "Wybrane z listy",
+          "en": "The ones chosen in the list"
+        },
+        "all": {
+          "pl": "Wszystko, co boneIO ogłasza (także nowe po przeładowaniu)",
+          "en": "Everything boneIO announces (new ones too, after a reload)"
+        }
+      },
+      "label": {
+        "pl": "Co wystawić",
+        "en": "What to expose"
+      }
+    }
+  },
   "devices": {
     "discover": true,
-    "max": 200,
+    "max": 500,
     "fields": {
       "id": {
-        "type": "string", "required": true, "readonly": true,
-        "label": { "pl": "Id", "en": "Id" }
+        "type": "string",
+        "required": true,
+        "readonly": true,
+        "label": {
+          "pl": "Id",
+          "en": "Id"
+        }
       },
       "serial": {
-        "type": "string", "required": true, "readonly": true,
-        "label": { "pl": "Sterownik", "en": "Controller" }
+        "type": "string",
+        "required": true,
+        "readonly": true,
+        "label": {
+          "pl": "Sterownik",
+          "en": "Controller"
+        }
       },
       "kind": {
-        "type": "enum", "options": ["output", "cover", "input", "button", "sensor"], "required": true, "readonly": true,
+        "type": "enum",
+        "options": [
+          "light",
+          "switch",
+          "valve",
+          "cover",
+          "climate",
+          "binary_sensor",
+          "event",
+          "number",
+          "sensor"
+        ],
+        "required": true,
+        "readonly": true,
         "optionLabels": {
-          "output": { "pl": "Wyjście", "en": "Output" },
-          "cover": { "pl": "Roleta", "en": "Cover" },
-          "input": { "pl": "Wejście", "en": "Input" },
-          "button": { "pl": "Przycisk", "en": "Button" },
-          "sensor": { "pl": "Czujnik", "en": "Sensor" }
+          "light": {
+            "pl": "Światło",
+            "en": "Light"
+          },
+          "switch": {
+            "pl": "Przełącznik",
+            "en": "Switch"
+          },
+          "valve": {
+            "pl": "Zawór",
+            "en": "Valve"
+          },
+          "cover": {
+            "pl": "Roleta",
+            "en": "Cover"
+          },
+          "climate": {
+            "pl": "Termostat",
+            "en": "Thermostat"
+          },
+          "binary_sensor": {
+            "pl": "Wejście",
+            "en": "Input"
+          },
+          "event": {
+            "pl": "Przycisk",
+            "en": "Button"
+          },
+          "number": {
+            "pl": "Nastawa",
+            "en": "Setting"
+          },
+          "sensor": {
+            "pl": "Czujnik",
+            "en": "Sensor"
+          }
         },
-        "label": { "pl": "Rodzaj", "en": "Kind" }
+        "label": {
+          "pl": "Rodzaj",
+          "en": "Kind"
+        }
       },
       "entity": {
-        "type": "string", "required": true, "readonly": true,
-        "label": { "pl": "Id w boneIO", "en": "boneIO id" }
+        "type": "string",
+        "required": true,
+        "readonly": true,
+        "label": {
+          "pl": "Id w boneIO",
+          "en": "boneIO id"
+        }
       },
       "name": {
-        "type": "string", "required": true,
-        "label": { "pl": "Nazwa", "en": "Name" }
+        "type": "string",
+        "required": true,
+        "label": {
+          "pl": "Nazwa",
+          "en": "Name"
+        }
       },
       "area": {
         "type": "string",
-        "label": { "pl": "Pomieszczenie", "en": "Room" }
+        "label": {
+          "pl": "Pomieszczenie",
+          "en": "Room"
+        }
       },
       "expose": {
-        "type": "enum", "options": ["switch", "light", "cover", "binary_sensor", "number", "none"], "default": "none",
+        "type": "enum",
+        "options": [
+          "light",
+          "switch",
+          "cover",
+          "climate",
+          "binary_sensor",
+          "temperature",
+          "humidity",
+          "illuminance",
+          "number",
+          "none"
+        ],
+        "default": "none",
         "optionLabels": {
-          "switch": { "pl": "Przełącznik", "en": "Switch" },
-          "light": { "pl": "Światło", "en": "Light" },
-          "cover": { "pl": "Roleta", "en": "Cover" },
-          "binary_sensor": { "pl": "Czujnik dwustanowy", "en": "Binary sensor" },
-          "number": { "pl": "Wartość", "en": "Value" },
-          "none": { "pl": "Nie wystawiaj", "en": "Don't expose" }
+          "light": {
+            "pl": "Światło",
+            "en": "Light"
+          },
+          "switch": {
+            "pl": "Przełącznik",
+            "en": "Switch"
+          },
+          "cover": {
+            "pl": "Roleta",
+            "en": "Cover"
+          },
+          "climate": {
+            "pl": "Termostat",
+            "en": "Thermostat"
+          },
+          "binary_sensor": {
+            "pl": "Czujnik dwustanowy",
+            "en": "Binary sensor"
+          },
+          "temperature": {
+            "pl": "Temperatura",
+            "en": "Temperature"
+          },
+          "humidity": {
+            "pl": "Wilgotność",
+            "en": "Humidity"
+          },
+          "illuminance": {
+            "pl": "Natężenie światła",
+            "en": "Illuminance"
+          },
+          "number": {
+            "pl": "Wartość",
+            "en": "Value"
+          },
+          "none": {
+            "pl": "Nie wystawiaj",
+            "en": "Don't expose"
+          }
         },
-        "label": { "pl": "Wystaw jako", "en": "Expose as" }
+        "label": {
+          "pl": "Wystaw jako",
+          "en": "Expose as"
+        }
       },
       "bind": {
         "type": "object",
-        "label": { "pl": "Powiąż z obiektem", "en": "Bind to object" },
-        "description": { "pl": "Tylko wyjście: ścieżka DOUT z Grentona (np. CLU221000002.DOU0001) albo wystawionego VirtualSwitch", "en": "Outputs only: the path of a Grenton DOUT (e.g. CLU221000002.DOU0001) or of an exposed VirtualSwitch" }
+        "label": {
+          "pl": "Powiąż z obiektem",
+          "en": "Bind to object"
+        },
+        "description": {
+          "pl": "Tylko światło, przełącznik, zawór: ścieżka DOUT z Grentona (np. CLU221000002.DOU0001) albo wystawionego VirtualSwitch",
+          "en": "Light, switch, valve only: the path of a Grenton DOUT (e.g. CLU221000002.DOU0001) or of an exposed VirtualSwitch"
+        }
       }
     }
   }

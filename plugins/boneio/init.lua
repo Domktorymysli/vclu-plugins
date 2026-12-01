@@ -1,23 +1,29 @@
 --[[
-    boneIO for vclu: boneIO Black controllers over MQTT.
+    boneIO for vclu: everything a boneIO Black controller announces, over MQTT.
 
-    vclu's MQTT client (Integrations → MQTT → Client) must reach the broker the controller
-    publishes to: the one built into boneIO (account "mqtt") or a shared one. The wizard
-    (Plugins → Configure) lists what the controllers announce for Home Assistant and writes
-    the module with the calls below. By hand:
+    boneIO announces each of its entities for Home Assistant (homeassistant/<type>/<serial>/<id>/config):
+    outputs, groups, covers, inputs, buttons, sensors, Modbus devices, thermostats, schedules,
+    virtual switches. The plugin reads those announcements and gives an object for each, with
+    the state from its topic and its commands; it keeps them, so the objects are there when a
+    module starts, before the broker hands the announcements over again.
+
+    vclu's MQTT client (Integrations → MQTT → Client) must be on the controller's broker. The
+    wizard (Plugins → Configure) lists the entities and writes the module. By hand:
 
         local boneio = Plugin.getPlugin("@vclu/boneio")
-        local black = boneio:device("blk8c7df0")          -- the serial from boneio/<serial>
-        expose(black:output("out01"), "light", { path = "boneio.salon", name = "Salon" })
-        expose(black:cover("cover01"), "cover", { path = "boneio.roleta", name = "Roleta" })
-        black:input("in01"):onEvent(function(kind, duration)   -- single, double, long, ...
-            if kind == "double" then black:output("out02"):toggle() end
-        end)
+        local black = boneio:device("blk8c7df0")              -- boneio/<serial>
+        expose(black:entity("salon_sufit"), "light", { path = "boneio.salon_sufit", name = "Salon" })
+        black:entity("przycisk_salon"):onEvent(function(kind) end)   -- single, double, long
+
+        -- or everything the wizard would expose
+        for _, e in ipairs(boneio:entities()) do
+            if e.type then expose(e.object, e.type, { path = e.path, name = e.name, area = e.area, readonly = e.readonly }) end
+        end
 ]]
 
 local plugin = Plugin:new("boneio", {
     name = "boneIO",
-    version = "0.1.0",
+    version = "0.2.0",
     description = "boneIO Black controllers over MQTT"
 })
 -- vclu 1.12 does not read "requires" in plugin.json: say what is missing instead of failing later
@@ -27,28 +33,72 @@ end
 
 local ROOT = "boneio"
 local DISCOVERY = "homeassistant/+/+/+/config"
+local CATALOG_KEY = "catalog"
 
-local devices = {}  -- serial -> device
-local last = {}     -- serial -> { [subtopic] = payload }: states that came before their object
-local catalog = {}  -- discovery topic -> row for the wizard
-local subscribed = { ok = false }
+-- Fields of an announcement the plugin uses: the rest (device names, icons) is not kept
+local KEEP = {
+    "name", "state_topic", "command_topic", "value_template", "state_value_template",
+    "payload_on", "payload_off", "payload_open", "payload_close", "payload_stop",
+    "state_open", "state_closed", "state_opening", "state_closing",
+    "position_topic", "position_template", "set_position_topic", "tilt_command_topic",
+    "current_temperature_topic", "current_temperature_template",
+    "temperature_state_topic", "temperature_state_template", "temperature_command_topic",
+    "mode_state_topic", "mode_state_template", "mode_command_topic", "modes",
+    "action_topic", "action_template",
+    "unit_of_measurement", "device_class", "state_class", "entity_category",
+    "min", "max", "step", "min_temp", "max_temp", "event_types",
+}
+
+local state = {
+    subscribed = false,
+    saveTimer = nil,
+}
+local catalog = {}   -- "<serial>/<id>" -> announcement (KEEP fields + component, serial, id, deviceName, area, availability)
+local entities = {}  -- "<serial>/<id>" -> object
+local devices = {}   -- serial -> device
+local last = {}      -- topic -> payload, the last one (a button's click is not kept)
+local listeners = {} -- topic -> { fn, ... }, rebuilt when the catalog changes
 
 local function decode(payload)
     if type(payload) ~= "string" or payload:sub(1, 1) ~= "{" then return nil end
     local t = plugin:decodeJson(payload)
-    return type(t) == "table" and t or nil
+    if type(t) == "table" then return t end
+    return nil
+end
+
+-- {{ value_json.field }} or {{ value_json.field | round(n) }}; nil without a template,
+-- false for one this plugin does not read
+local function templateOf(t)
+    if type(t) ~= "string" or t == "" then return nil end
+    local field, rest = t:match("^%s*{{%s*value_json%.([%w_]+)%s*(.-)}}%s*$")
+    if not field then return false end
+    if rest:match("^%s*$") then return { field = field } end
+    local digits = rest:match("^|%s*round%((%d+)%)%s*$")
+    if digits then return { field = field, round = tonumber(digits) } end
+    return false
+end
+
+-- The value a template takes from a payload (json: the payload decoded, when it is JSON)
+local function valueOf(template, payload, json)
+    if template == nil then return payload end
+    if not template or not json then return nil end
+    local v = json[template.field]
+    if template.round and type(v) == "number" then
+        local m = 10 ^ template.round
+        v = math.floor(v * m + 0.5) / m
+    end
+    return v
 end
 
 --------------------------------------------------------------------------------
--- Objects for expose: get, set, onChange returning an unsubscribe
+-- Objects
 --------------------------------------------------------------------------------
 
-local function newValue(dev)
-    local obj = { _dev = dev, _value = nil, _cbs = {} }
+local function newObject(key)
+    local obj = { _key = key, _value = nil, _cbs = {}, _events = {} }
 
     function obj:get() return self._value end
     function obj:getValue() return self._value end
-    function obj:isOnline() return self._dev._online end
     function obj:onChange(cb)
         local cbs = self._cbs
         cbs[#cbs + 1] = cb
@@ -58,80 +108,87 @@ local function newValue(dev)
             end
         end
     end
+    --- true when its controller (and a Modbus device, its availability) says online
+    function obj:isOnline()
+        local cfg = catalog[self._key]
+        if not cfg then return false end
+        for _, topic in ipairs(cfg.availability or {}) do
+            if last[topic] ~= "online" then return false end
+        end
+        return true
+    end
+    function obj:getKind() return catalog[self._key] and catalog[self._key].component end
     function obj:_update(v)
         if v == nil or v == self._value then return end
         local old = self._value
         self._value = v
         for _, cb in ipairs(self._cbs) do
             local ok, err = pcall(cb, v, old)
-            if not ok then plugin:log("warn", self._dev._serial .. ": onChange: " .. tostring(err)) end
+            if not ok then plugin:log("warn", self._key .. ": onChange: " .. tostring(err)) end
         end
     end
-    return obj
-end
-
-local function newOutput(dev, id)
-    local out = newValue(dev)
-    local topic = dev._prefix .. "/cmd/output/" .. id .. "/set"
-
-    -- the state comes back from the controller: nothing is assumed before it does
-    function out:switchOn() plugin:mqttPublish(topic, "ON") end
-    function out:switchOff() plugin:mqttPublish(topic, "OFF") end
-    function out:toggle() plugin:mqttPublish(topic, "TOGGLE") end
-    function out:isOn() return self._value == 1 end
-    function out:set(_, v)
-        if v == 1 or v == true or v == "ON" then self:switchOn() else self:switchOff() end
+    local function send(topic, payload)
+        if not topic then
+            plugin:log("warn", key .. ": boneIO takes no command here")
+            return false
+        end
+        return plugin:mqttPublish(topic, tostring(payload))
     end
-    function out:_message(sub, payload)
-        if sub ~= "" then return end
-        local t = decode(payload)
-        local s = t and t.state or payload
-        if s == "ON" then self:_update(1) elseif s == "OFF" then self:_update(0) end
+
+    -- on/off: light, switch, valve, group, schedule, virtual switch
+    function obj:switchOn()
+        local cfg = catalog[self._key] or {}
+        send(cfg.command_topic, cfg.payload_on or cfg.payload_open or "ON")
     end
-    return out
-end
+    function obj:switchOff()
+        local cfg = catalog[self._key] or {}
+        send(cfg.command_topic, cfg.payload_off or cfg.payload_close or "OFF")
+    end
+    function obj:toggle()
+        if self._value == 1 then self:switchOff() else self:switchOn() end
+    end
+    function obj:isOn() return self._value == 1 end
 
--- boneIO's position is vclu's: 0 = closed .. 100 = open
-local MOVEMENT = { open = 0, closed = 0, opening = 1, closing = 2 }
-
-local function newCover(dev, id)
-    local cover = newValue(dev)
-    cover._hasPosition = true
-    cover._movement = nil
-    local base = dev._prefix .. "/cmd/cover/" .. id
-
-    function cover:getPosition() return self._value end
+    -- cover: the value is the position, 0 = closed .. 100 = open (boneIO's scale is vclu's)
+    function obj:getPosition() return self._value end
     --- Movement as a Grenton roller's: 0 stopped, 1 up, 2 down
-    function cover:getState() return self._movement end
-    function cover:setPosition(p)
+    function obj:getState() return self._movement end
+    function obj:setPosition(p)
         p = tonumber(p)
         if not p then error("setPosition(p): p is 0 to 100", 2) end
-        plugin:mqttPublish(base .. "/pos", tostring(math.floor(math.max(0, math.min(100, p)) + 0.5)))
+        local cfg = catalog[self._key] or {}
+        send(cfg.set_position_topic, math.floor(math.max(0, math.min(100, p)) + 0.5))
     end
-    function cover:open() plugin:mqttPublish(base .. "/set", "OPEN") end
-    function cover:close() plugin:mqttPublish(base .. "/set", "CLOSE") end
-    function cover:stop() plugin:mqttPublish(base .. "/set", "STOP") end
-    function cover:up() self:open() end
-    function cover:down() self:close() end
-    function cover:set(_, v) self:setPosition(v) end
-    function cover:_message(sub, payload)
-        if sub == "/state" then
-            self._movement = MOVEMENT[payload]
-        elseif sub == "/pos" then
-            local t = decode(payload)
-            self:_update(t and tonumber(t.position))
-        end
+    function obj:open()
+        local cfg = catalog[self._key] or {}
+        send(cfg.command_topic, cfg.payload_open or "OPEN")
     end
-    return cover
-end
+    function obj:close()
+        local cfg = catalog[self._key] or {}
+        send(cfg.command_topic, cfg.payload_close or "CLOSE")
+    end
+    function obj:stop()
+        local cfg = catalog[self._key] or {}
+        send(cfg.command_topic, cfg.payload_stop or "STOP")
+    end
+    function obj:up() self:open() end
+    function obj:down() self:close() end
 
--- A button sends events (single, double, long ...), a binary input pressed/released
-local function newInput(dev, id)
-    local input = newValue(dev)
-    input._events = {}
+    -- climate: the value is the room temperature
+    function obj:getTarget() return self._target end
+    function obj:setSetpoint(t)
+        local cfg = catalog[self._key] or {}
+        send(cfg.temperature_command_topic, tonumber(t))
+    end
+    function obj:getMode() return self._mode end
+    function obj:setMode(mode)
+        local cfg = catalog[self._key] or {}
+        send(cfg.mode_command_topic, mode)
+    end
+    function obj:getAction() return self._action end
 
-    --- cb(kind, duration): kind single, double, triple, long, double_then_long ...
-    function input:onEvent(cb)
+    -- button: cb(kind, duration), kind single, double, long ...
+    function obj:onEvent(cb)
         local cbs = self._events
         cbs[#cbs + 1] = cb
         return function()
@@ -140,71 +197,246 @@ local function newInput(dev, id)
             end
         end
     end
-    function input:isOn() return self._value == 1 end
-    function input:_message(sub, payload, live)
-        if sub ~= "" then return end
-        if payload == "pressed" then self:_update(1) return end
-        if payload == "released" then self:_update(0) return end
-        local t = decode(payload)
-        -- an event kept by the broker is not a click that happened now
-        if not (t and type(t.event_type) == "string" and live) then return end
-        for _, cb in ipairs(self._events) do
-            local ok, err = pcall(cb, t.event_type, tonumber(t.duration))
-            if not ok then plugin:log("warn", dev._serial .. ": " .. id .. " onEvent: " .. tostring(err)) end
+
+    -- number, and the common set(_, v) of a written value
+    function obj:set(_, v)
+        local kind = self:getKind()
+        if kind == "cover" then return self:setPosition(v) end
+        if kind == "climate" then return self:setSetpoint(v) end
+        if kind == "number" then
+            local cfg = catalog[self._key] or {}
+            return send(cfg.command_topic, tonumber(v))
         end
+        if v == 1 or v == true or v == "ON" then self:switchOn() else self:switchOff() end
     end
-    return input
+    function obj:setValue(v) return self:set(nil, v) end
+    return obj
 end
 
--- A sensor's value is its JSON "state", or the payload when it is a plain number
-local function newSensor(dev, id)
-    local sensor = newValue(dev)
-    function sensor:_message(sub, payload)
-        if sub ~= "" then return end
-        local t = decode(payload)
-        local v = t and t.state
-        if v == nil then v = payload end
-        self:_update(tonumber(v))
+--------------------------------------------------------------------------------
+-- What a message on a topic means for the entity announced with it
+--------------------------------------------------------------------------------
+
+local function onOffOf(cfg, v)
+    if v == nil then return nil end
+    local on = cfg.state_open or cfg.payload_on or "ON"
+    local off = cfg.state_closed or cfg.payload_off or "OFF"
+    if v == on or v == true then return 1 end
+    if v == off or v == false then return 0 end
+    if type(v) == "number" then
+        if v ~= 0 then return 1 end
+        return 0
     end
-    return sensor
+    return nil
 end
 
-local KINDS = { output = newOutput, cover = newCover, input = newInput, sensor = newSensor }
+local MOVEMENT = { open = 0, closed = 0, stopped = 0, opening = 1, closing = 2 }
 
---------------------------------------------------------------------------------
--- Device: one per controller, objects by kind and id
---------------------------------------------------------------------------------
+-- handlers(cfg, obj) -> { [topic] = fn(payload, json, live) }
+local HANDLERS = {}
 
-local function newDevice(serial)
-    local dev = { _serial = serial, _prefix = ROOT .. "/" .. serial, _online = nil, _objects = {} }
-    local state = (last[serial] or {}).state
-    if state then dev._online = state == "online" end
+local function onOff(cfg, obj)
+    local tpl = templateOf(cfg.state_value_template or cfg.value_template)
+    return { [cfg.state_topic] = function(payload, json)
+        obj:_update(onOffOf(cfg, valueOf(tpl, payload, json)))
+    end }
+end
+HANDLERS.light = onOff
+HANDLERS.switch = onOff
+HANDLERS.valve = onOff
+HANDLERS.binary_sensor = onOff
 
-    local function object(kind, id)
-        if type(id) ~= "string" or not id:match("^[%w_%-]+$") then
-            error(kind .. "(id): id is the boneIO id, e.g. \"" .. (kind == "cover" and "cover01" or "out01") .. "\"", 3)
+function HANDLERS.sensor(cfg, obj)
+    local tpl = templateOf(cfg.value_template)
+    return { [cfg.state_topic] = function(payload, json)
+        local v = valueOf(tpl, payload, json)
+        obj:_update(tonumber(v) or v)
+    end }
+end
+HANDLERS.number = HANDLERS.sensor
+
+function HANDLERS.cover(cfg, obj)
+    local tpl = templateOf(cfg.position_template)
+    local states = {}
+    for k, name in pairs({ state_open = "open", state_closed = "closed", state_opening = "opening", state_closing = "closing" }) do
+        states[cfg[k] or name] = name
+    end
+    local h = {}
+    h[cfg.state_topic] = function(payload)
+        local s = states[payload]
+        if s then obj._movement = MOVEMENT[s] end
+    end
+    if cfg.position_topic then
+        local prev = h[cfg.position_topic]
+        h[cfg.position_topic] = function(payload, json, live)
+            if prev then prev(payload, json, live) end
+            obj:_update(tonumber(valueOf(tpl, payload, json)))
         end
-        local key = kind .. "/" .. id
-        local obj = dev._objects[key]
-        if obj then return obj end
-        obj = KINDS[kind](dev, id)
-        dev._objects[key] = obj
-        -- what the broker kept (retained) came before the module asked for the object
-        for sub, payload in pairs(last[serial] or {}) do
-            if sub == key or sub:sub(1, #key + 1) == key .. "/" then
-                obj:_message(sub:sub(#key + 1), payload, false)
+    end
+    return h
+end
+
+function HANDLERS.climate(cfg, obj)
+    local fields = {
+        { cfg.current_temperature_topic, cfg.current_temperature_template, function(v) obj:_update(tonumber(v)) end },
+        { cfg.temperature_state_topic, cfg.temperature_state_template, function(v) obj._target = tonumber(v) end },
+        { cfg.mode_state_topic, cfg.mode_state_template, function(v) obj._mode = v end },
+        { cfg.action_topic, cfg.action_template, function(v) obj._action = v end },
+    }
+    local h = {}
+    for _, f in ipairs(fields) do
+        local topic, tpl, apply = f[1], templateOf(f[2]), f[3]
+        if topic then
+            local prev = h[topic]
+            h[topic] = function(payload, json, live)
+                if prev then prev(payload, json, live) end
+                local v = valueOf(tpl, payload, json)
+                if v ~= nil then apply(v) end
             end
         end
-        return obj
     end
+    return h
+end
 
-    function dev:output(id) return object("output", id) end
-    function dev:cover(id) return object("cover", id) end
-    function dev:input(id) return object("input", id) end
-    function dev:sensor(id) return object("sensor", id) end
+function HANDLERS.event(cfg, obj)
+    return { [cfg.state_topic] = function(_, json, live)
+        -- an event kept by the broker is not a click that happened now
+        if not (live and json and type(json.event_type) == "string") then return end
+        for _, cb in ipairs(obj._events) do
+            local ok, err = pcall(cb, json.event_type, tonumber(json.duration))
+            if not ok then plugin:log("warn", obj._key .. ": onEvent: " .. tostring(err)) end
+        end
+    end }
+end
+
+-- Every listener again from the catalog; the last payload of each topic goes to its entity
+local function reindex()
+    listeners = {}
+    for key, cfg in pairs(catalog) do
+        local obj = entities[key]
+        local handlers = obj and HANDLERS[cfg.component]
+        if handlers and cfg.state_topic then
+            for topic, fn in pairs(handlers(cfg, obj)) do
+                listeners[topic] = listeners[topic] or {}
+                table.insert(listeners[topic], fn)
+            end
+        end
+    end
+end
+
+local function replay(key)
+    local cfg = catalog[key]
+    local obj = entities[key]
+    local handlers = obj and cfg and HANDLERS[cfg.component]
+    if not handlers or not cfg.state_topic then return end
+    for topic, fn in pairs(handlers(cfg, obj)) do
+        if last[topic] ~= nil then fn(last[topic], decode(last[topic]), false) end
+    end
+end
+
+--------------------------------------------------------------------------------
+-- Entities: what a module gets
+--------------------------------------------------------------------------------
+
+local function object(serial, id)
+    local key = serial .. "/" .. id
+    if not entities[key] then
+        entities[key] = newObject(key)
+        reindex()
+        replay(key)
+    end
+    return entities[key]
+end
+
+local function slug(s)
+    return (tostring(s):lower():gsub("[^%w]", "_"):gsub("_+", "_"):gsub("^_", ""):gsub("_$", ""))
+end
+
+-- What vclu exposes an entity as, nil for one it does not (a button, a diagnostic, a text)
+local function exposeTypeOf(cfg)
+    if cfg.entity_category == "diagnostic" or cfg.entity_category == "config" then return nil end
+    local c = cfg.component
+    if c == "light" then return "light" end
+    if c == "switch" or c == "valve" then
+        if cfg.command_topic then return "switch" end
+        return "binary_sensor"
+    end
+    if c == "cover" then return "cover" end
+    if c == "binary_sensor" then return "binary_sensor" end
+    if c == "climate" then return "climate" end
+    if c == "number" then return "number" end
+    if c == "sensor" then
+        local dc = cfg.device_class
+        if dc == "temperature" or dc == "humidity" or dc == "illuminance" then return dc end
+        if dc == "timestamp" or dc == "enum" then return nil end
+        if cfg.unit_of_measurement or cfg.state_class then return "number" end
+    end
+    return nil
+end
+
+local function describe(key)
+    local cfg = catalog[key]
+    local t = exposeTypeOf(cfg)
+    local readonly = nil
+    if t == "number" and not cfg.command_topic then readonly = true end
+    local name = cfg.name
+    if type(name) ~= "string" or name == "" then
+        name = cfg.deviceName or cfg.id
+    elseif cfg.manufacturer and cfg.manufacturer ~= "boneIO" and cfg.deviceName then
+        -- a Modbus device's entity: "Temperature" alone would be one of many
+        name = cfg.deviceName .. " " .. name
+    end
+    return {
+        serial = cfg.serial,
+        id = cfg.id,
+        kind = cfg.component,
+        type = t,
+        path = "boneio." .. slug(cfg.serial .. "_" .. cfg.id),
+        name = name,
+        device = cfg.deviceName,
+        area = cfg.area,
+        readonly = readonly,
+        unit = cfg.unit_of_measurement,
+        diagnostic = cfg.entity_category == "diagnostic" or nil,
+        object = object(cfg.serial, cfg.id),
+    }
+end
+
+local function sortedKeys(serial)
+    local keys = {}
+    for key, cfg in pairs(catalog) do
+        if not serial or cfg.serial == serial then keys[#keys + 1] = key end
+    end
+    table.sort(keys)
+    return keys
+end
+
+--- Everything the controllers announced: { serial, id, kind, type, path, name, area, readonly, unit, object }.
+-- type is what vclu exposes it as, nil for a button, a diagnostic or a text.
+-- @param serial string|nil Only one controller
+function plugin:entities(serial)
+    local list = {}
+    for _, key in ipairs(sortedKeys(serial)) do list[#list + 1] = describe(key) end
+    return list
+end
+
+local function newDevice(serial)
+    local dev = { _serial = serial }
+    --- The object of an entity by its boneIO id (an output's, a cover's ... "salon_sufit")
+    function dev:entity(id)
+        if type(id) ~= "string" or not id:match("^[%w_%-]+$") then
+            error("entity(id): the boneIO id, e.g. \"out_01\" or \"salon_sufit\"", 2)
+        end
+        return object(serial, id)
+    end
+    function dev:entities() return plugin:entities(serial) end
     --- true online, false offline (its last will), nil not heard from yet
-    function dev:isOnline() return self._online end
-    function dev:getSerial() return self._serial end
+    function dev:isOnline()
+        local s = last[ROOT .. "/" .. serial .. "/state"]
+        if s == nil then return nil end
+        return s == "online"
+    end
+    function dev:getSerial() return serial end
     return dev
 end
 
@@ -218,119 +450,146 @@ function plugin:device(serial)
     return devices[serial]
 end
 
-function plugin:getDevices()
-    local list = {}
-    for _, d in pairs(devices) do list[#list + 1] = d end
-    return list
-end
-
 --------------------------------------------------------------------------------
 -- MQTT
 --------------------------------------------------------------------------------
 
--- boneio/<serial>/<kind>/<id>[/<rest>]: kept for objects created later, handed to the existing one
 local function onState(topic, payload)
-    local serial, rest = topic:match("^" .. ROOT .. "/([^/]+)/(.+)$")
-    if not serial then return end
-    if rest == "state" then
-        if devices[serial] then devices[serial]._online = payload == "online" end
-        last[serial] = last[serial] or {}
-        last[serial].state = payload
+    local json = decode(payload)
+    -- a click is not kept: it would be replayed to an object created later
+    if not (json and json.event_type) then last[topic] = payload end
+    for _, fn in ipairs(listeners[topic] or {}) do fn(payload, json, true) end
+end
+
+local function save()
+    state.saveTimer = nil
+    plugin:kvSet(CATALOG_KEY, catalog)
+end
+
+local function saveSoon()
+    if state.saveTimer then return end
+    state.saveTimer = plugin:setTimeout(2000, save)
+end
+
+-- homeassistant/<component>/<serial>/<id>/config, a boneIO's when its state topic is under boneio/<serial>/
+local function onDiscovery(topic, payload)
+    local component, serial, id = topic:match("^homeassistant/([^/]+)/([^/]+)/([^/]+)/config$")
+    if not component then return end
+    -- boneIO may announce one id twice (a Modbus register as binary_sensor and number): the
+    -- component first in the alphabet keeps the id, the other is <id>_<component>
+    local key = serial .. "/" .. id
+    local other = catalog[key]
+    if other and other.component ~= component then
+        if component > other.component then
+            id = id .. "_" .. component
+            key = serial .. "/" .. id
+        elseif payload ~= nil and payload ~= "" then
+            local moved = other.id .. "_" .. other.component
+            other.id = moved
+            catalog[serial .. "/" .. moved] = other
+            catalog[key] = nil
+        end
+    end
+    if payload == nil or payload == "" then
+        if catalog[key] and catalog[key].component == component then
+            catalog[key] = nil
+            reindex()
+            saveSoon()
+        end
         return
     end
-    local kind, id, sub = rest:match("^(%a+)/([^/]+)(.*)$")
-    if not KINDS[kind] then return end
-    local key = kind .. "/" .. id
-    last[serial] = last[serial] or {}
-    -- a click is not kept: it would be replayed to an object created later
-    if not (kind == "input" and decode(payload)) then last[serial][key .. sub] = payload end
-    local dev = devices[serial]
-    local obj = dev and dev._objects[key]
-    if obj then obj:_message(sub, payload, true) end
-end
-
--- What the state topic of an announced entity says it is: kind, serial, id
-local function entityOf(stateTopic)
-    local serial, kind, id = tostring(stateTopic):match("^" .. ROOT .. "/([^/]+)/(%a+)/([^/]+)")
-    if serial and KINDS[kind] then return serial, kind, id end
-end
-
-local EXPOSE = { switch = "switch", valve = "switch", light = "light", cover = "cover",
-    binary_sensor = "binary_sensor", sensor = "number" }
-
-local function onDiscovery(topic, payload)
-    if payload == nil or payload == "" then catalog[topic] = nil return end
     local cfg = decode(payload)
-    local device = cfg and type(cfg.device) == "table" and cfg.device or nil
-    if not device or device.manufacturer ~= "boneIO" then return end
-    local serial, kind, id = entityOf(cfg.state_topic)
-    if not serial then return end
-    local component = topic:match("^homeassistant/([^/]+)/")
-    if component == "event" then kind = "button" end
-    local name = cfg.name
-    if type(name) ~= "string" or name == "" then name = device.name or id end
-    catalog[topic] = {
-        serial = serial,
-        kind = kind,
-        entity = id,
-        name = name,
-        area = type(device.suggested_area) == "string" and device.suggested_area or nil,
-        expose = EXPOSE[component] or "none",
-        unit = cfg.unit_of_measurement,
-    }
+    if not cfg or type(cfg.state_topic) ~= "string" then return end
+    if cfg.state_topic:sub(1, #ROOT + #serial + 2) ~= ROOT .. "/" .. serial .. "/" then return end
+    local entry = { component = component, serial = serial, id = id }
+    for _, k in ipairs(KEEP) do entry[k] = cfg[k] end
+    local device = type(cfg.device) == "table" and cfg.device or {}
+    entry.deviceName = device.name
+    entry.manufacturer = device.manufacturer
+    entry.area = device.suggested_area
+    entry.availability = {}
+    for _, a in ipairs(type(cfg.availability) == "table" and cfg.availability or {}) do
+        if type(a) == "table" and type(a.topic) == "string" then table.insert(entry.availability, a.topic) end
+    end
+    local known = catalog[key] ~= nil
+    catalog[key] = entry
+    reindex()
+    replay(key)
+    saveSoon()
+    if not known and state.started then
+        state.fresh = (state.fresh or 0) + 1
+        if not state.freshTimer then
+            state.freshTimer = plugin:setTimeout(3000, function()
+                plugin:log("info", state.fresh .. " new boneIO entities; a module exposes them after a reload")
+                state.fresh, state.freshTimer = 0, nil
+            end)
+        end
+    end
 end
 
 local function subscribe()
-    if subscribed.ok then return end
+    if state.subscribed then return end
     local ok, err = pcall(function()
         plugin:mqttSubscribe(ROOT .. "/#", onState)
         plugin:mqttSubscribe(DISCOVERY, onDiscovery)
     end)
     if ok then
-        subscribed.ok = true
+        state.subscribed = true
     else
         plugin:log("warn", "MQTT: " .. tostring(err) .. "; is the MQTT client set up (Integrations → MQTT → Client)?")
     end
 end
 
-plugin:onInit(function() subscribe() end)
+plugin:onInit(function()
+    -- what was announced before: the objects are there before the broker sends it again
+    local kept = plugin:kvGet(CATALOG_KEY)
+    if type(kept) == "table" then
+        for key, cfg in pairs(kept) do
+            if type(cfg) == "table" and cfg.serial and cfg.id then catalog[key] = cfg end
+        end
+    end
+    subscribe()
+    state.started = true
+end)
 
 plugin:onCleanup(function()
-    devices, last, catalog = {}, {}, {}
-    subscribed.ok = false
+    if state.saveTimer then plugin:clearTimer(state.saveTimer) save() end
+    if state.freshTimer then plugin:clearTimer(state.freshTimer) state.freshTimer = nil end
+    catalog, entities, devices, last, listeners = {}, {}, {}, {}, {}
+    state.subscribed, state.started = false, false
 end)
 
 --------------------------------------------------------------------------------
--- Wizard step 2: what the controllers announced for Home Assistant
+-- Wizard step 2: what the controllers announced
 --------------------------------------------------------------------------------
 
-local function slug(s)
-    return (tostring(s):lower():gsub("[^%w]", "_"):gsub("_+", "_"):gsub("^_", ""):gsub("_$", ""))
-end
+local ORDER = { light = 1, switch = 2, valve = 3, cover = 4, climate = 5, binary_sensor = 6, event = 7, number = 8, sensor = 9 }
 
 plugin:discover(function(_, done)
     subscribe()
     local rows = {}
-    for _, e in pairs(catalog) do
-        rows[#rows + 1] = {
-            id = slug(e.serial .. "_" .. e.entity),
-            serial = e.serial,
-            kind = e.kind,
-            entity = e.entity,
-            name = e.name,
-            area = e.area,
-            expose = e.expose,
-        }
+    for _, key in ipairs(sortedKeys()) do
+        local e = describe(key)
+        if ORDER[e.kind] then
+            rows[#rows + 1] = {
+                id = slug(e.serial .. "_" .. e.id),
+                serial = e.serial,
+                entity = e.id,
+                kind = e.kind,
+                name = e.name,
+                area = e.area,
+                expose = e.type or "none",
+            }
+        end
     end
     if #rows == 0 then
         done(nil, "no boneIO announced itself: is vclu's MQTT client on the controller's broker, "
             .. "with HA Discovery on in boneIO (prefix homeassistant)?")
         return
     end
-    local order = { output = 1, cover = 2, input = 3, button = 4, sensor = 5 }
     table.sort(rows, function(a, b)
         if a.serial ~= b.serial then return a.serial < b.serial end
-        if a.kind ~= b.kind then return order[a.kind] < order[b.kind] end
+        if a.kind ~= b.kind then return ORDER[a.kind] < ORDER[b.kind] end
         return a.entity < b.entity
     end)
     done(rows)
@@ -342,7 +601,7 @@ end)
 
 local BIND_HELPER = [[
 -- Keeps a boneIO output and a Grenton DOUT (or a VirtualSwitch) the same, both ways.
--- At the start the object decides: the output follows it after its first state.
+-- At the start the object decides: the output follows it.
 local function bind(output, path)
     local obj = _:get(path)
     if not obj then
@@ -369,37 +628,55 @@ local function bind(output, path)
 end
 ]]
 
+local ALL = [[
+-- Everything boneIO announces, as the plugin maps it; a new entity appears after a reload
+for _, e in ipairs(boneio:entities()) do
+    if e.type then
+        expose(e.object, e.type, { path = e.path, name = e.name, area = e.area, readonly = e.readonly })
+    end
+end
+]]
+
 local function q(s) return string.format("%q", tostring(s)) end
 
 -- what each kind may be exposed as
 local EXPOSABLE = {
-    output = { switch = true, light = true },
+    light = { light = true, switch = true },
+    switch = { switch = true, light = true, binary_sensor = true },
+    valve = { switch = true, binary_sensor = true },
     cover = { cover = true },
-    input = { binary_sensor = true },
-    sensor = { number = true },
-    button = {},
+    binary_sensor = { binary_sensor = true },
+    climate = { climate = true },
+    number = { number = true },
+    sensor = { number = true, temperature = true, humidity = true, illuminance = true },
+    event = {},
 }
+local ON_OFF = { light = true, switch = true, valve = true }
+local READ_ONLY = { binary_sensor = true, temperature = true, humidity = true, illuminance = true }
 
-plugin:moduleCode(function(_, rows)
+plugin:moduleCode(function(cfg, rows)
     local out = {
         "local boneio = Plugin.getPlugin(" .. q(plugin.id) .. ")",
         "if not boneio then return end",
         "",
     }
+    if cfg.mode == "all" then
+        out[#out + 1] = ALL
+        return table.concat(out, "\n")
+    end
     for _, r in ipairs(rows) do
-        if r.kind == "output" and r.bind and r.bind ~= "" then
+        if ON_OFF[r.kind] and r.bind and r.bind ~= "" then
             out[#out + 1] = BIND_HELPER
             break
         end
     end
 
-    local devVar, devCount, seen = {}, 0, {}
+    -- binds go last: the object one binds to may be exposed further down
+    local devVar, devCount, seen, binding = {}, 0, {}, {}
     for i, r in ipairs(rows) do
-        local kind = r.kind
-        if not KINDS[kind] and kind ~= "button" then kind = nil end
-        local serial = tostring(r.serial or "")
-        local entity = tostring(r.entity or "")
-        if kind and serial:match("^[%w_%-]+$") and entity:match("^[%w_%-]+$") then
+        local serial, entity = tostring(r.serial or ""), tostring(r.entity or "")
+        local kinds = EXPOSABLE[r.kind]
+        if kinds and serial:match("^[%w_%-]+$") and entity:match("^[%w_%-]+$") then
             local id = slug(r.id)
             if id == "" or seen[id] then id = id .. "_" .. i end
             seen[id] = true
@@ -409,29 +686,37 @@ plugin:moduleCode(function(_, rows)
                 out[#out + 1] = string.format("local %s = boneio:device(%s)", devVar[serial], q(serial))
             end
             local d = devVar[serial]
-            local v = slug(r.kind .. "_" .. entity)
             local name = tostring(r.name or entity):gsub("%s+", " ")
-            local area = (r.area and r.area ~= "") and (", area = " .. q(r.area)) or ""
-            if kind == "button" then
-                out[#out + 1] = string.format("-- %s: %s:input(%s):onEvent(function(kind, duration) end)  -- single, double, long",
+            if r.kind == "event" then
+                out[#out + 1] = string.format("-- %s: %s:entity(%s):onEvent(function(kind, duration) end)  -- single, double, long",
                     name, d, q(entity))
             else
-                out[#out + 1] = string.format("local %s = %s:%s(%s) -- %s", v, d, kind, q(entity), name)
                 local as = r.expose
-                if as and as ~= "none" and EXPOSABLE[kind][as] then
+                local binds = ON_OFF[r.kind] and r.bind and r.bind ~= ""
+                -- a local only for an entity that binds: a function has at most 200
+                local v = string.format("%s:entity(%s)", d, q(entity))
+                if binds then
+                    local var = slug(entity)
+                    if var:match("^%d") then var = "e_" .. var end
+                    out[#out + 1] = string.format("local %s = %s -- %s", var, v, name)
+                    v = var
+                end
+                if as and kinds[as] then
+                    local area = (r.area and r.area ~= "") and (", area = " .. q(r.area)) or ""
                     local extra = ""
-                    if as == "binary_sensor" or as == "number" then extra = ", readonly = true" end
+                    if READ_ONLY[as] or (as == "number" and r.kind == "sensor") then extra = ", readonly = true" end
                     out[#out + 1] = string.format("expose(%s, %q, { path = %s, name = %s%s%s })",
                         v, as, q("boneio." .. id), q(r.name), area, extra)
                 end
-                if kind == "output" and r.bind and r.bind ~= "" then
-                    out[#out + 1] = string.format("bind(%s, %s)", v, q(r.bind))
-                end
+                if binds then binding[#binding + 1] = string.format("bind(%s, %s)", v, q(r.bind)) end
             end
-            out[#out + 1] = ""
         end
     end
-    return table.concat(out, "\n")
+    if #binding > 0 then
+        out[#out + 1] = ""
+        for _, b in ipairs(binding) do out[#out + 1] = b end
+    end
+    return table.concat(out, "\n") .. "\n"
 end)
 
 return plugin
