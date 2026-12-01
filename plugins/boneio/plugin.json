@@ -17,8 +17,8 @@
         "boneio/+/cmd/#"
       ],
       "why": {
-        "pl": "Stany i komendy sterowników boneIO (boneio/…) oraz ich ogłoszenia Home Assistant, z których kreator bierze nazwy i pomieszczenia",
-        "en": "States and commands of boneIO controllers (boneio/…) and their Home Assistant announcements, which give the wizard names and rooms"
+        "pl": "Stany i komendy boneIO (boneio/…) oraz ogłoszenia Home Assistant z nazwami i pomieszczeniami. Plugin czyta ogłoszenia wszystkich urządzeń, zostawia tylko boneIO, innych nie zapisuje",
+        "en": "States and commands of boneIO (boneio/…) and Home Assistant announcements with names and rooms. The plugin reads every device's announcements, keeps only boneIO's, stores no others"
       }
     }
   },

@@ -270,7 +270,7 @@ check("the state class in the module", code:find('expose(black1:entity("net"), "
 check("power in VA is a comment, not an expose that fails", code:find("-- VA: VA is not a unit of power", 1, true) ~= nil
     and code:find('"125_sdm630_totalpowerva"', 1, true) == nil)
 check("one device per serial", select(2, code:gsub("boneio:device", "")) == 1)
-check("a button is a hint, not code", code:find('%-%- Przycisk: black1:entity%("przycisk_salon"%)') ~= nil)
+check("a button is a hint, not code, with the kinds it sends", code:find('%-%- Przycisk: black1:entity%("przycisk_salon"%)[^\n]*%-%- single, double, long\n') ~= nil)
 check("a bind comes after every expose", code:find("bind%(salon_sufit") > code:find('expose%(black1:entity%("125_sht30_temperature"%)'))
 check("a serial that is not one is left out", code:find("os.exit", 1, true) == nil)
 check("no local per entity, only for one that binds", select(2, code:gsub("\nlocal [%w_]+ =", "")) == 2

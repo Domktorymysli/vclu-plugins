@@ -249,7 +249,7 @@ end
 
 local MOVEMENT = { open = 0, closed = 0, stopped = 0, opening = 1, closing = 2 }
 
--- handlers(cfg, obj) -> { [topic] = fn(payload, json, live) }
+-- handlers(cfg, obj) -> { [topic] = fn(payload, json) }
 local HANDLERS = {}
 
 local function onOff(cfg, obj)
@@ -285,8 +285,8 @@ function HANDLERS.cover(cfg, obj)
     end
     if cfg.position_topic then
         local prev = h[cfg.position_topic]
-        h[cfg.position_topic] = function(payload, json, live)
-            if prev then prev(payload, json, live) end
+        h[cfg.position_topic] = function(payload, json)
+            if prev then prev(payload, json) end
             obj:_update(tonumber(valueOf(tpl, payload, json)))
         end
     end
@@ -305,8 +305,8 @@ function HANDLERS.climate(cfg, obj)
         local topic, tpl, apply = f[1], templateOf(f[2]), f[3]
         if topic then
             local prev = h[topic]
-            h[topic] = function(payload, json, live)
-                if prev then prev(payload, json, live) end
+            h[topic] = function(payload, json)
+                if prev then prev(payload, json) end
                 local v = valueOf(tpl, payload, json)
                 if v ~= nil then apply(v) end
             end
@@ -316,9 +316,8 @@ function HANDLERS.climate(cfg, obj)
 end
 
 function HANDLERS.event(cfg, obj)
-    return { [cfg.state_topic] = function(_, json, live)
-        -- an event kept by the broker is not a click that happened now
-        if not (live and json and type(json.event_type) == "string") then return end
+    return { [cfg.state_topic] = function(_, json)
+        if not (json and type(json.event_type) == "string") then return end
         for _, cb in ipairs(obj._events) do
             local ok, err = pcall(cb, json.event_type, tonumber(json.duration))
             if not ok then plugin:log("warn", obj._key .. ": onEvent: " .. tostring(err)) end
@@ -383,11 +382,11 @@ local function subscribeEntity(key)
             local json = decodeOnce(t, payload)
             -- a click is not kept: it would be replayed to an entity subscribed later
             if not (json and json.event_type) then last[t] = payload end
-            fn(payload, json, true)
+            fn(payload, json)
         end)
         if ok then
             offs[#offs + 1] = off
-            if last[topic] ~= nil then fn(last[topic], decodeOnce(topic, last[topic]), false) end
+            if last[topic] ~= nil then fn(last[topic], decodeOnce(topic, last[topic])) end
         else
             plugin:log("warn", "MQTT " .. topic .. ": " .. tostring(off))
         end
@@ -778,8 +777,9 @@ plugin:moduleCode(function(cfg, rows)
             local d = devVar[serial]
             local name = tostring(r.name or entity):gsub("%s+", " ")
             if r.kind == "event" then
-                out[#out + 1] = string.format("-- %s: %s:entity(%s):onEvent(function(kind, duration) end)  -- single, double, long",
-                    name, d, q(entity))
+                local clicks = clickKinds(catalog[serial .. "/" .. entity] or {})
+                out[#out + 1] = string.format("-- %s: %s:entity(%s):onEvent(function(kind, duration) end)%s",
+                    name, d, q(entity), clicks and ("  -- " .. table.concat(clicks, ", ")) or "")
             else
                 local as = r.expose
                 local binds = ON_OFF[r.kind] and r.bind and r.bind ~= ""

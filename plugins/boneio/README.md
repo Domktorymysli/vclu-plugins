@@ -11,7 +11,7 @@ vclu's MQTT client (Integrations → MQTT → Client) has to reach the broker th
 - **boneIO's own broker.** The controller has a Mosquitto on port 1883. Point vclu's client at the controller's address and log in with the `mqtt` account; boneIO shows its password in Settings → MQTT.
 - **A shared broker** (Mosquitto, or vclu's own). Point boneIO at it in Settings → MQTT → External broker.
 
-Leave the client's topic prefix empty, because boneIO publishes under `boneio/<serial>` and that cannot be changed. Keep **HA Discovery** on in boneIO (it is on by default, prefix `homeassistant`). The plugin learns the entities from those announcements and keeps them, so after a restart the objects are there before the broker sends anything.
+Leave the client's topic prefix empty, because boneIO publishes under `boneio/<serial>` and that cannot be changed. Keep **HA Discovery** on in boneIO (it is on by default, prefix `homeassistant`). The plugin learns the entities from those announcements and keeps them, so after a restart the objects are there before the broker sends anything. MQTT cannot narrow the announcements to boneIO, so the plugin reads those of every device on the broker (vclu warns about it at install). It keeps only the ones whose state topic is under `boneio/<serial>/` and stores nothing else.
 
 If Home Assistant is on the same broker, it sees boneIO directly. Exposing the same entities from vclu to Home Assistant as well shows each one twice there.
 
