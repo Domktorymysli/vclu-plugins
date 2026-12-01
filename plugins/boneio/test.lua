@@ -52,6 +52,16 @@ check("Modbus: meter, sensor, recuperator", byId["125_sdm630_voltagephase1"].typ
     and byId["125_sht30_temperature"].type == "temperature" and byId["125_thessla_manualspeedstatus"].type == "number")
 check("one id announced twice keeps both", byId["125_thessla_operationmode"].kind == "binary_sensor"
     and byId["125_thessla_operationmode_number"].kind == "number")
+-- a device that is not boneIO announcing under a boneIO serial and id
+env.mqttSend("homeassistant/binary_sensor/" .. S .. "/salon_sufit/config", '{"name":"Z2M","state_topic":"zigbee2mqtt/x/state"}')
+env.mqttSend("homeassistant/binary_sensor/" .. S .. "/salon_sufit/config", "")
+check("another device's announcement does not rename a boneIO entity", (function()
+    for _, e in ipairs(plugin:entities(S)) do
+        if e.id == "salon_sufit" then return e.kind == "light" end
+    end
+end)() and #plugin:entities() == 75)
+env.mqttSend("homeassistant/sensor/" .. S .. "/salon_sufit/config", "")
+check("nor does its removal remove one", #plugin:entities() == 75)
 check("a Modbus switch without a command is read-only", byId["125_thessla_wintersummermodestatus"].type == "binary_sensor")
 check("a sensor that is not a number is not exposed", byId["podlewanie_rano_next_fire"] == nil
     or byId["podlewanie_rano_next_fire"].type == nil)

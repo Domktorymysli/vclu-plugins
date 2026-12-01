@@ -557,6 +557,11 @@ end
 local function onDiscovery(topic, payload)
     local component, serial, id = topic:match("^homeassistant/([^/]+)/([^/]+)/([^/]+)/config$")
     if not component then return end
+    local removed = payload == nil or payload == ""
+    local cfg = not removed and decode(payload)
+    -- another device's announcement never renames or removes a boneIO entity
+    if not removed and not (cfg and type(cfg.state_topic) == "string"
+        and cfg.state_topic:sub(1, #ROOT + #serial + 2) == ROOT .. "/" .. serial .. "/") then return end
     -- boneIO may announce one id twice (a Modbus register as binary_sensor and number): the
     -- component first in the alphabet keeps the id, the other is <id>_<component>
     local key = serial .. "/" .. id
@@ -565,7 +570,7 @@ local function onDiscovery(topic, payload)
         if component > other.component then
             id = id .. "_" .. component
             key = serial .. "/" .. id
-        elseif payload ~= nil and payload ~= "" then
+        elseif not removed then
             local moved = other.id .. "_" .. other.component
             other.id = moved
             catalog[serial .. "/" .. moved] = other
@@ -574,7 +579,8 @@ local function onDiscovery(topic, payload)
             if entities[serial .. "/" .. moved] then subscribeEntity(serial .. "/" .. moved) end
         end
     end
-    if payload == nil or payload == "" then
+    if removed then
+        -- only an entity accepted as boneIO's, under this very topic
         if catalog[key] and catalog[key].component == component then
             catalog[key] = nil
             unsubscribe(key)
@@ -582,9 +588,6 @@ local function onDiscovery(topic, payload)
         end
         return
     end
-    local cfg = decode(payload)
-    if not cfg or type(cfg.state_topic) ~= "string" then return end
-    if cfg.state_topic:sub(1, #ROOT + #serial + 2) ~= ROOT .. "/" .. serial .. "/" then return end
     local entry = { component = component, serial = serial, id = id }
     for _, k in ipairs(KEEP) do entry[k] = cfg[k] end
     local device = type(cfg.device) == "table" and cfg.device or {}
