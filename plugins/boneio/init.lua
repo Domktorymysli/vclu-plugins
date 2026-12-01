@@ -95,6 +95,8 @@ end
 -- Objects
 --------------------------------------------------------------------------------
 
+local CLICK_EVENTS = { OnClick = "single", OnDoubleClick = "double", OnLongPress = "long" }
+
 local function newObject(key)
     local obj = { _key = key, _value = nil, _cbs = {}, _events = {} }
 
@@ -193,8 +195,17 @@ local function newObject(key)
     end
     function obj:getAction() return self._action end
 
-    -- button: cb(kind, duration), kind single, double, long ...
-    function obj:onEvent(cb)
+    -- button: onEvent(cb(kind, duration)), kind single, double, long ...; or as vclu's other
+    -- objects, onEvent("OnClick" | "OnDoubleClick" | "OnLongPress", cb), which expose "click" uses
+    function obj:onEvent(name, cb)
+        if cb == nil then
+            cb = name
+        else
+            local want = CLICK_EVENTS[name]
+            if not want then error("onEvent(name, fn): OnClick, OnDoubleClick or OnLongPress", 2) end
+            local fn = cb
+            cb = function(kind) if kind == want then fn() end end
+        end
         local cbs = self._events
         cbs[#cbs + 1] = cb
         return function()
@@ -434,6 +445,18 @@ local function exposeTypeOf(cfg)
     return nil
 end
 
+-- A button's kinds vclu's click type takes (single, double, long), for expose's kinds
+local CLICK_KINDS = { single = true, double = true, long = true }
+local function clickKinds(cfg)
+    if cfg.component ~= "event" or type(cfg.event_types) ~= "table" then return nil end
+    local kinds = {}
+    for _, k in ipairs(cfg.event_types) do
+        if CLICK_KINDS[k] then kinds[#kinds + 1] = k end
+    end
+    if #kinds == 0 then return nil end
+    return kinds
+end
+
 local function describe(key)
     local cfg = catalog[key]
     local t = exposeTypeOf(cfg)
@@ -459,6 +482,7 @@ local function describe(key)
         unit = cfg.unit_of_measurement,
         -- only where it is not the type's own: an energy meter counting both ways is "total"
         state_class = METERS[t] and cfg.state_class ~= METER_STATE_CLASS[t] and cfg.state_class or nil,
+        kinds = clickKinds(cfg),
         diagnostic = cfg.entity_category == "diagnostic" or nil,
         object = object(cfg.serial, cfg.id),
     }

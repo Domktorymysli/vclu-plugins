@@ -52,7 +52,7 @@ end
 | binary input, read-only Modbus switch | `getValue()` 1/0 |
 | sensor, Modbus value | `getValue()` number; a meter's power, energy, voltage and current go as those types, with the unit boneIO announced (`getMeta().unit`) |
 | setting (output duration, recuperator speed) | `getValue()`, `setValue(v)` |
-| button | `onEvent(fn(kind, duration))` |
+| button | `onEvent(fn(kind, duration))`, or `onEvent("OnClick" \| "OnDoubleClick" \| "OnLongPress", fn)`; `kinds` in `entities()` lists what it sends |
 
 Every object has `onChange(fn(value, old))`, which returns a function that unsubscribes, and `isOnline()`, which is false while vclu has no broker and otherwise follows the controller's last will and, for a Modbus device, its own availability.
 

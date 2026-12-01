@@ -159,6 +159,18 @@ local clicks = {}
 black:entity("przycisk_salon"):onEvent(function(kind, d) clicks[#clicks + 1] = { kind, d } end)
 env.mqttSend(P .. "/input/przycisk_salon", '{"event_type": "long", "duration": 1.2}')
 check("a live click reaches onEvent", clicks[1] and clicks[1][1] == "long" and clicks[1][2] == 1.2)
+local named = {}
+black:entity("przycisk_salon"):onEvent("OnDoubleClick", function() named[#named + 1] = "double" end)
+env.mqttSend(P .. "/input/przycisk_salon", '{"event_type": "single"}')
+env.mqttSend(P .. "/input/przycisk_salon", '{"event_type": "double"}')
+check("onEvent by name, as expose click asks", #named == 1 and #clicks == 3)
+check("a named event vclu does not know is refused", not pcall(black:entity("przycisk_salon").onEvent,
+    black:entity("przycisk_salon"), "OnHold", function() end))
+check("a button's kinds", (function()
+    for _, e in ipairs(plugin:entities(S)) do
+        if e.id == "przycisk_salon" then return table.concat(e.kinds or {}, ",") == "single,double,long" end
+    end
+end)())
 
 env.mqttSend(P .. "/state", "offline")
 check("its last will", black:isOnline() == false and not lamp:isOnline())
