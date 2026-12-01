@@ -238,19 +238,62 @@ function M.install(opts)
         end
         return #t == #f
     end
+    -- as vclu 1.14: several callbacks per filter, a function that unsubscribes one; the broker
+    -- hands the retained messages over when a filter is subscribed, not for a later callback
+    env.retained = {}
+    env.mqttUp = true
     function Plugin:mqttSubscribe(filter, cb)
-        if env.subscriptions[filter] then error("MQTT " .. filter .. " is subscribed already", 2) end
-        env.subscriptions[filter] = cb
-        return cb
+        local list = env.subscriptions[filter]
+        local first = list == nil
+        if first then
+            list = {}
+            env.subscriptions[filter] = list
+        end
+        for _, l in ipairs(list) do
+            if l.fn == cb then return l.off end
+        end
+        local l = { fn = cb }
+        l.off = function()
+            for i, x in ipairs(list) do
+                if x == l then
+                    table.remove(list, i)
+                    if #list == 0 then env.subscriptions[filter] = nil end
+                    return true
+                end
+            end
+            return false
+        end
+        list[#list + 1] = l
+        if first then
+            local topics = {}
+            for t in pairs(env.retained) do
+                if topicMatches(t, filter) then topics[#topics + 1] = t end
+            end
+            table.sort(topics)
+            for _, t in ipairs(topics) do cb(t, env.retained[t]) end
+        end
+        return l.off
     end
+    function Plugin:mqttConnected() return env.mqttUp end
+    function Plugin:onMqttConnection(fn) env.mqttConnection = fn return self end
     function Plugin:mqttPublish(topic, payload, pubOpts)
         env.published[#env.published + 1] = { topic = topic, payload = payload, opts = pubOpts }
         return true
     end
-    function env.mqttSend(topic, payload)
-        for filter, cb in pairs(env.subscriptions) do
-            if topicMatches(topic, filter) then cb(topic, payload) end
+    -- retain: the broker keeps it (an empty payload removes it)
+    function env.mqttSend(topic, payload, retain)
+        if retain then env.retained[topic] = (payload ~= "" and payload) or nil end
+        local calls = {}
+        for filter, list in pairs(env.subscriptions) do
+            if topicMatches(topic, filter) then
+                for _, l in ipairs(list) do calls[#calls + 1] = l.fn end
+            end
         end
+        for _, fn in ipairs(calls) do fn(topic, payload) end
+    end
+    function env.mqttConnect(up)
+        env.mqttUp = up
+        if env.mqttConnection then env.mqttConnection(up) end
     end
 
     -- JSON: enough of a decoder for the payloads of tests (objects, arrays, strings,

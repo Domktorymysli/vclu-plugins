@@ -1,11 +1,11 @@
 {
   "id": "boneio",
   "name": "boneIO",
-  "version": "0.2.0",
+  "version": "0.3.0",
   "description": "boneIO Black controllers over MQTT: everything they announce (outputs, covers, inputs, buttons, sensors, Modbus, thermostats), with a wizard",
   "api": 2,
   "requires": {
-    "vclu": ">=1.13.0"
+    "vclu": ">=1.14.0"
   },
   "permissions": {
     "mqtt": {

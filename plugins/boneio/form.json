@@ -140,6 +140,10 @@
           "temperature",
           "humidity",
           "illuminance",
+          "power",
+          "energy",
+          "voltage",
+          "current",
           "number",
           "none"
         ],
@@ -184,6 +188,22 @@
           "none": {
             "pl": "Nie wystawiaj",
             "en": "Don't expose"
+          },
+          "power": {
+            "pl": "Moc",
+            "en": "Power"
+          },
+          "energy": {
+            "pl": "Energia",
+            "en": "Energy"
+          },
+          "voltage": {
+            "pl": "Napięcie",
+            "en": "Voltage"
+          },
+          "current": {
+            "pl": "Prąd",
+            "en": "Current"
           }
         },
         "label": {

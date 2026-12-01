@@ -4,6 +4,8 @@ Everything a boneIO Black controller (32x10A, Cover, Cover Mix, 24x16A) announce
 
 ## Before you start
 
+The plugin needs vclu 1.14 or newer.
+
 vclu's MQTT client (Integrations → MQTT → Client) has to reach the broker the controller publishes to. There are two ways:
 
 - **boneIO's own broker.** The controller has a Mosquitto on port 1883. Point vclu's client at the controller's address and log in with the `mqtt` account; boneIO shows its password in Settings → MQTT.
@@ -34,11 +36,13 @@ black:entity("przycisk_salon"):onEvent(function(kind, duration)  -- single, doub
 end)
 
 for _, e in ipairs(boneio:entities()) do                -- or everything
-    if e.type then expose(e.object, e.type, { path = e.path, name = e.name, area = e.area, readonly = e.readonly }) end
+    if e.type then
+        expose(e.object, e.type, { path = e.path, name = e.name, area = e.area, readonly = e.readonly, state_class = e.state_class })
+    end
 end
 ```
 
-`boneio:entities(serial)` gives `{ serial, id, kind, type, path, name, area, readonly, unit, object }` for each entity. `kind` is the Home Assistant type boneIO announced, and `type` is what vclu exposes it as, or `nil` for a button, a diagnostic or a text.
+`boneio:entities(serial)` gives `{ serial, id, kind, type, path, name, area, readonly, unit, state_class, object }` for each entity. `kind` is the Home Assistant type boneIO announced, and `type` is what vclu exposes it as, or `nil` for a button, a diagnostic or a text.
 
 | boneIO | Object |
 |---|---|
@@ -46,11 +50,11 @@ end
 | cover | `getPosition()` 0 = closed … 100 = open, `getState()` 0 stopped / 1 up / 2 down, `setPosition(p)`, `open()`, `close()`, `stop()` |
 | thermostat | `getValue()` room temperature, `getTarget()`, `setSetpoint(t)`, `getMode()`, `setMode("heat" \| "off")`, `getAction()` |
 | binary input, read-only Modbus switch | `getValue()` 1/0 |
-| sensor, Modbus value | `getValue()` number |
+| sensor, Modbus value | `getValue()` number; a meter's power, energy, voltage and current go as those types, with the unit boneIO announced (`getMeta().unit`) |
 | setting (output duration, recuperator speed) | `getValue()`, `setValue(v)` |
 | button | `onEvent(fn(kind, duration))` |
 
-Every object has `onChange(fn(value, old))`, which returns a function that unsubscribes, and `isOnline()`, which follows the controller's last will and, for a Modbus device, its own availability.
+Every object has `onChange(fn(value, old))`, which returns a function that unsubscribes, and `isOnline()`, which is false while vclu has no broker and otherwise follows the controller's last will and, for a Modbus device, its own availability.
 
 A command does not change the value on its own. The value changes when boneIO reports the new state, so a relay that did not switch does not show as switched.
 

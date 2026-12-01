@@ -18,13 +18,15 @@ for line in io.lines(here .. "/testdata/boneio-1.6.6.txt") do
 end
 
 local env = harness.install({})
+-- as the broker keeps them: everything but a click
+local function sendKept(m) env.mqttSend(m[1], m[2], not m[2]:find('"event_type"', 1, true)) end
 local plugin = dofile(here .. "/init.lua")
 plugin._init({})
-check("subscribes to boneio and to the announcements", env.subscriptions["boneio/#"] ~= nil
+check("subscribes to the announcements, not to everything under boneio", env.subscriptions["boneio/#"] == nil
     and env.subscriptions["homeassistant/+/+/+/config"] ~= nil)
 -- someone else's announcement on the same broker
 env.mqttSend("homeassistant/switch/0x1234/relay/config", '{"name":"Z2M","state_topic":"zigbee2mqtt/x/state"}')
-for _, m in ipairs(capture) do env.mqttSend(m[1], m[2]) end
+for _, m in ipairs(capture) do sendKept(m) end
 
 local S = "blk5100a1"
 local P = "boneio/" .. S
@@ -46,7 +48,7 @@ check("a switch, a valve, a schedule, a virtual switch", byId.gniazdko.type == "
     and byId.podlewanie_rano.type == "switch" and byId.tryb_goscie.type == "switch")
 check("a cover, a thermostat, an input", byId.roleta_salon.type == "cover" and byId.termostat_salon.type == "climate"
     and byId.kontaktron_taras.type == "binary_sensor")
-check("Modbus: meter, sensor, recuperator", byId["125_sdm630_voltagephase1"].type == "number"
+check("Modbus: meter, sensor, recuperator", byId["125_sdm630_voltagephase1"].type == "voltage"
     and byId["125_sht30_temperature"].type == "temperature" and byId["125_thessla_manualspeedstatus"].type == "number")
 check("one id announced twice keeps both", byId["125_thessla_operationmode"].kind == "binary_sensor"
     and byId["125_thessla_operationmode_number"].kind == "number")
@@ -59,7 +61,14 @@ check("names, rooms, paths", byId.salon_sufit.name == "Salon sufit" and byId.sal
     and byId.salon_sufit.path == "boneio.blk5100a1_salon_sufit")
 check("a Modbus entity is named with its device", byId["125_sht30_temperature"].name:find("SHT30", 1, true) ~= nil
     and byId.salon_sufit.name == "Salon sufit")
-check("a read-only number", byId["125_sht30_temperature"].readonly == nil and byId["125_sdm630_voltagephase1"].readonly == true)
+check("a read-only number", byId["125_sht30_temperature"].readonly == nil and byId["125_sdm630_totalpowerva"].readonly == true)
+check("meters as power, energy, voltage, current", byId["125_sdm630_totalpowerwatt"].type == "power"
+    and byId["125_sdm630_importenergykwhtotal"].type == "energy" and byId["125_sdm630_currentphase1"].type == "current"
+    and byId["125_sdm630_voltagephase1"].readonly == nil)
+check("without a class, or in a unit vclu does not take, a number", byId["125_sdm630_totalpowerva"].type == "number"
+    and byId["125_sdm630_linetoneutralavgvolts"].type == "number")
+check("a meter's state class only where it is not the type's own", byId["125_sdm630_importenergykwhtotal"].state_class == nil)
+check("the unit for expose", byId["125_sdm630_importenergykwhtotal"].object:getMeta().unit == "kWh")
 
 --------------------------------------------------------------------------------
 -- States and commands
@@ -121,6 +130,25 @@ check("one topic, many entities", volts:getValue() == 231.46 and black:entity("1
 check("a Modbus device has its own availability", volts:isOnline())
 env.mqttSend(P .. "/modbus/125_sdm630/state", "offline")
 check("and goes offline alone", not volts:isOnline() and lamp:isOnline())
+env.mqttConnect(false)
+check("without the broker nothing is online", not lamp:isOnline() and black:isOnline() == false)
+env.mqttConnect(true)
+check("and back with it", lamp:isOnline() and black:isOnline() == true)
+
+local modbus = env.subscriptions[P .. "/modbus/125_sdm630/0"]
+local fields = modbus and #modbus or 0
+check("one subscription for a Modbus register, a callback per entity", fields > 5)
+for _, m in ipairs(capture) do sendKept(m) end
+check("the same announcements again subscribe nothing more", #env.subscriptions[P .. "/modbus/125_sdm630/0"] == fields)
+env.mqttSend("homeassistant/sensor/" .. S .. "/125_sdm630_voltagephase2/config", "", true)
+check("a removed entity lets its topic go", #env.subscriptions[P .. "/modbus/125_sdm630/0"] == fields - 1)
+env.mqttSend("homeassistant/sensor/" .. S .. "/gone/config", '{"name":"Gone","state_topic":"' .. P .. '/gone"}', true)
+env.mqttSend(P .. "/gone", "7", true)
+local gone = black:entity("gone")
+check("a new entity gets its topic's retained value", gone:getValue() == 7)
+env.mqttSend("homeassistant/sensor/" .. S .. "/gone/config", "", true)
+check("and lets it go when removed", env.subscriptions[P .. "/gone"] == nil)
+for _, m in ipairs(capture) do sendKept(m) end
 
 local contact = black:entity("kontaktron_taras")
 check("binary input", contact:getValue() == 0)
@@ -161,7 +189,7 @@ check("the first state fills it", lamp2:getValue() == 1)
 -- Wizard
 --------------------------------------------------------------------------------
 
-for _, m in ipairs(capture) do env.mqttSend(m[1], m[2]) end
+for _, m in ipairs(capture) do sendKept(m) end
 local rows, err
 plugin._discover({}, function(r, e) rows, err = r, e end)
 check("discover answers", rows ~= nil and err == nil)
@@ -184,7 +212,7 @@ check("nothing announced says why", none == nil and tostring(noneErr):find("MQTT
 env = harness.install({})
 plugin = dofile(here .. "/init.lua")
 plugin._init({})
-for _, m in ipairs(capture) do env.mqttSend(m[1], m[2]) end
+for _, m in ipairs(capture) do sendKept(m) end
 
 local function run(code, dout)
     local exposed = {}
@@ -204,7 +232,8 @@ end
 
 local everything = run(plugin._moduleCode({ mode = "all" }, {}))
 check("mode all: the loop exposes every entity that has a type", everything and #everything == types.light + types.switch
-    + types.cover + types.climate + types.binary_sensor + types.number + (types.temperature or 0) + (types.humidity or 0))
+    + types.cover + types.climate + types.binary_sensor + types.number + (types.temperature or 0) + (types.humidity or 0)
+    + types.power + types.energy + types.voltage + types.current)
 
 local mrows = {
     { id = "blk5100a1_salon_sufit", serial = S, kind = "light", entity = "salon_sufit", name = 'Salon "sufit"\n]]',
@@ -216,7 +245,18 @@ local mrows = {
     { id = "blk5100a1_roleta_salon", serial = S, kind = "cover", entity = "roleta_salon", name = "Roleta", expose = "light" },
     { id = "evil", serial = 'x") os.exit() --', kind = "light", entity = "a", name = "x", expose = "light" },
 }
+-- a meter counting both ways, and a unit vclu does not take for power
+env.mqttSend("homeassistant/sensor/" .. S .. "/net/config", '{"name":"Net","state_topic":"' .. P
+    .. '/net","device_class":"energy","unit_of_measurement":"kWh","state_class":"total"}', true)
+check("a state class that is not the type's own is kept", plugin:device(S):entity("net") and (function()
+    for _, e in ipairs(plugin:entities(S)) do if e.id == "net" then return e.state_class == "total" end end
+end)())
+mrows[#mrows + 1] = { id = "net", serial = S, kind = "sensor", entity = "net", name = "Net", expose = "energy" }
+mrows[#mrows + 1] = { id = "va", serial = S, kind = "sensor", entity = "125_sdm630_totalpowerva", name = "VA", expose = "power" }
 local code = plugin._moduleCode({ mode = "each" }, mrows)
+check("the state class in the module", code:find('expose(black1:entity("net"), "energy", { path = "boneio.net", name = "Net", state_class = "total" })', 1, true) ~= nil)
+check("power in VA is a comment, not an expose that fails", code:find("-- VA: VA is not a unit of power", 1, true) ~= nil
+    and code:find('"125_sdm630_totalpowerva"', 1, true) == nil)
 check("one device per serial", select(2, code:gsub("boneio:device", "")) == 1)
 check("a button is a hint, not code", code:find('%-%- Przycisk: black1:entity%("przycisk_salon"%)') ~= nil)
 check("a bind comes after every expose", code:find("bind%(salon_sufit") > code:find('expose%(black1:entity%("125_sht30_temperature"%)'))
@@ -231,7 +271,7 @@ function dout:switchOn() self._v = 1 for _, cb in ipairs(self._cbs) do cb(1) end
 function dout:switchOff() self._v = 0 for _, cb in ipairs(self._cbs) do cb(0) end end
 local n = #env.published
 local exposed = run(code, dout)
-check("light, cover, temperature; a cover is never a light", exposed and #exposed == 3 and exposed[1].kind == "light"
+check("light, cover, temperature, energy; a cover is never a light", exposed and #exposed == 4 and exposed[1].kind == "light"
     and exposed[2].kind == "cover" and exposed[3].kind == "temperature" and exposed[3].opts.readonly == true)
 check("a quote and a newline in a name come out as typed", exposed and exposed[1].opts.name == mrows[1].name)
 check("bind: the light (off) follows the DOUT (on) at the start", #env.published == n + 1

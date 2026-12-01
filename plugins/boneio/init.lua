@@ -23,12 +23,12 @@
 
 local plugin = Plugin:new("boneio", {
     name = "boneIO",
-    version = "0.2.0",
+    version = "0.3.0",
     description = "boneIO Black controllers over MQTT"
 })
--- vclu 1.12 does not read "requires" in plugin.json: say what is missing instead of failing later
-if type(plugin.has) ~= "function" then
-    error("@vclu/boneio needs vclu 1.13 or newer", 0)
+-- an older vclu may not read "requires" in plugin.json: say what is missing instead of failing later
+if type(plugin.has) ~= "function" or not plugin:has("mqttConnected") then
+    error("@vclu/boneio needs vclu 1.14 or newer", 0)
 end
 
 local ROOT = "boneio"
@@ -57,7 +57,8 @@ local catalog = {}   -- "<serial>/<id>" -> announcement (KEEP fields + component
 local entities = {}  -- "<serial>/<id>" -> object
 local devices = {}   -- serial -> device
 local last = {}      -- topic -> payload, the last one (a button's click is not kept)
-local listeners = {} -- topic -> { fn, ... }, rebuilt when the catalog changes
+local subs = {}      -- "<serial>/<id>" -> { sig, offs }: the entity's topics on the broker
+local followed = {}  -- availability topic -> true
 
 local function decode(payload)
     if type(payload) ~= "string" or payload:sub(1, 1) ~= "{" then return nil end
@@ -108,16 +109,21 @@ local function newObject(key)
             end
         end
     end
-    --- true when its controller (and a Modbus device, its availability) says online
+    --- true when vclu has the broker and its controller (and a Modbus device) says online
     function obj:isOnline()
         local cfg = catalog[self._key]
-        if not cfg then return false end
+        if not cfg or not plugin:mqttConnected() then return false end
         for _, topic in ipairs(cfg.availability or {}) do
             if last[topic] ~= "online" then return false end
         end
         return true
     end
     function obj:getKind() return catalog[self._key] and catalog[self._key].component end
+    --- { unit = "kWh" }: the unit boneIO announced, which expose takes for a meter
+    function obj:getMeta()
+        local cfg = catalog[self._key] or {}
+        return { unit = cfg.unit_of_measurement }
+    end
     function obj:_update(v)
         if v == nil or v == self._value then return end
         local old = self._value
@@ -309,29 +315,73 @@ function HANDLERS.event(cfg, obj)
     end }
 end
 
--- Every listener again from the catalog; the last payload of each topic goes to its entity
-local function reindex()
-    listeners = {}
-    for key, cfg in pairs(catalog) do
-        local obj = entities[key]
-        local handlers = obj and HANDLERS[cfg.component]
-        if handlers and cfg.state_topic then
-            for topic, fn in pairs(handlers(cfg, obj)) do
-                listeners[topic] = listeners[topic] or {}
-                table.insert(listeners[topic], fn)
-            end
-        end
+-- What a payload decodes to, once per message however many entities read it
+local decoded = {}
+local function decodeOnce(topic, payload)
+    local d = decoded[topic]
+    if not d or d.payload ~= payload then
+        d = { payload = payload, json = decode(payload) }
+        decoded[topic] = d
     end
+    return d.json
 end
 
-local function replay(key)
-    local cfg = catalog[key]
-    local obj = entities[key]
-    local handlers = obj and cfg and HANDLERS[cfg.component]
-    if not handlers or not cfg.state_topic then return end
-    for topic, fn in pairs(handlers(cfg, obj)) do
-        if last[topic] ~= nil then fn(last[topic], decode(last[topic]), false) end
+local function keep(topic, payload) last[topic] = payload end
+
+-- An availability topic: its last payload, for isOnline
+local function follow(topic)
+    if followed[topic] or not state.subscribed then return end
+    local ok, err = pcall(plugin.mqttSubscribe, plugin, topic, keep)
+    if ok then followed[topic] = true else plugin:log("warn", "MQTT " .. topic .. ": " .. tostring(err)) end
+end
+
+local function unsubscribe(key)
+    local s = subs[key]
+    if not s then return end
+    for _, off in ipairs(s.offs) do off() end
+    subs[key] = nil
+end
+
+-- The fields that make an entity's handlers: the same ones again need no new subscription
+local function signature(cfg)
+    local parts = { cfg.component, table.concat(cfg.availability or {}, ",") }
+    for _, k in ipairs(KEEP) do
+        local v = cfg[k]
+        if type(v) == "table" then v = table.concat(v, ",") end
+        parts[#parts + 1] = tostring(v)
     end
+    return table.concat(parts, "\0")
+end
+
+-- The entity's topics on the broker, each to its handler; a topic other entities read too
+-- gives its last payload at once, as the broker gives a retained one only to the first
+local function subscribeEntity(key)
+    local cfg, obj = catalog[key], entities[key]
+    local handlers = obj and cfg and cfg.state_topic and HANDLERS[cfg.component]
+    if not handlers or not state.subscribed then
+        unsubscribe(key)
+        return
+    end
+    local sig = signature(cfg)
+    if subs[key] and subs[key].sig == sig then return end
+    unsubscribe(key)
+    for _, topic in ipairs(cfg.availability or {}) do follow(topic) end
+    local offs = {}
+    for topic, fn in pairs(handlers(cfg, obj)) do
+        local ok, off = pcall(plugin.mqttSubscribe, plugin, topic, function(t, payload)
+            local json = decodeOnce(t, payload)
+            -- a click is not kept: it would be replayed to an entity subscribed later
+            if not (json and json.event_type) then last[t] = payload end
+            fn(payload, json, true)
+        end)
+        if ok then
+            offs[#offs + 1] = off
+            if last[topic] ~= nil then fn(last[topic], decodeOnce(topic, last[topic]), false) end
+        else
+            plugin:log("warn", "MQTT " .. topic .. ": " .. tostring(off))
+        end
+    end
+    subs[key] = { sig = sig, offs = offs }
 end
 
 --------------------------------------------------------------------------------
@@ -342,8 +392,7 @@ local function object(serial, id)
     local key = serial .. "/" .. id
     if not entities[key] then
         entities[key] = newObject(key)
-        reindex()
-        replay(key)
+        subscribeEntity(key)
     end
     return entities[key]
 end
@@ -351,6 +400,16 @@ end
 local function slug(s)
     return (tostring(s):lower():gsub("[^%w]", "_"):gsub("_+", "_"):gsub("^_", ""):gsub("_$", ""))
 end
+
+-- Meters, with the units vclu takes for them (the same Home Assistant takes)
+local METERS = {
+    power = { W = true, kW = true },
+    energy = { kWh = true, Wh = true, MWh = true },
+    voltage = { V = true, mV = true, kV = true },
+    current = { A = true, mA = true },
+}
+-- the state class a meter type gets by itself
+local METER_STATE_CLASS = { power = "measurement", energy = "total_increasing", voltage = "measurement", current = "measurement" }
 
 -- What vclu exposes an entity as, nil for one it does not (a button, a diagnostic, a text)
 local function exposeTypeOf(cfg)
@@ -368,6 +427,7 @@ local function exposeTypeOf(cfg)
     if c == "sensor" then
         local dc = cfg.device_class
         if dc == "temperature" or dc == "humidity" or dc == "illuminance" then return dc end
+        if METERS[dc] and METERS[dc][cfg.unit_of_measurement] then return dc end
         if dc == "timestamp" or dc == "enum" then return nil end
         if cfg.unit_of_measurement or cfg.state_class then return "number" end
     end
@@ -397,6 +457,8 @@ local function describe(key)
         area = cfg.area,
         readonly = readonly,
         unit = cfg.unit_of_measurement,
+        -- only where it is not the type's own: an energy meter counting both ways is "total"
+        state_class = METERS[t] and cfg.state_class ~= METER_STATE_CLASS[t] and cfg.state_class or nil,
         diagnostic = cfg.entity_category == "diagnostic" or nil,
         object = object(cfg.serial, cfg.id),
     }
@@ -430,8 +492,9 @@ local function newDevice(serial)
         return object(serial, id)
     end
     function dev:entities() return plugin:entities(serial) end
-    --- true online, false offline (its last will), nil not heard from yet
+    --- true online, false offline (its last will, or vclu without the broker), nil not heard from yet
     function dev:isOnline()
+        if not plugin:mqttConnected() then return false end
         local s = last[ROOT .. "/" .. serial .. "/state"]
         if s == nil then return nil end
         return s == "online"
@@ -446,20 +509,16 @@ function plugin:device(serial)
     if type(serial) ~= "string" or not serial:match("^[%w_%-]+$") then
         error("device(\"blk8c7df0\"): the serial from the controller's topics boneio/<serial>", 2)
     end
-    if not devices[serial] then devices[serial] = newDevice(serial) end
+    if not devices[serial] then
+        devices[serial] = newDevice(serial)
+        follow(ROOT .. "/" .. serial .. "/state")
+    end
     return devices[serial]
 end
 
 --------------------------------------------------------------------------------
 -- MQTT
 --------------------------------------------------------------------------------
-
-local function onState(topic, payload)
-    local json = decode(payload)
-    -- a click is not kept: it would be replayed to an object created later
-    if not (json and json.event_type) then last[topic] = payload end
-    for _, fn in ipairs(listeners[topic] or {}) do fn(payload, json, true) end
-end
 
 local function save()
     state.saveTimer = nil
@@ -488,12 +547,14 @@ local function onDiscovery(topic, payload)
             other.id = moved
             catalog[serial .. "/" .. moved] = other
             catalog[key] = nil
+            unsubscribe(key)
+            if entities[serial .. "/" .. moved] then subscribeEntity(serial .. "/" .. moved) end
         end
     end
     if payload == nil or payload == "" then
         if catalog[key] and catalog[key].component == component then
             catalog[key] = nil
-            reindex()
+            unsubscribe(key)
             saveSoon()
         end
         return
@@ -513,8 +574,8 @@ local function onDiscovery(topic, payload)
     end
     local known = catalog[key] ~= nil
     catalog[key] = entry
-    reindex()
-    replay(key)
+    follow(ROOT .. "/" .. serial .. "/state")
+    subscribeEntity(key)
     saveSoon()
     if not known and state.started then
         state.fresh = (state.fresh or 0) + 1
@@ -529,12 +590,15 @@ end
 
 local function subscribe()
     if state.subscribed then return end
-    local ok, err = pcall(function()
-        plugin:mqttSubscribe(ROOT .. "/#", onState)
-        plugin:mqttSubscribe(DISCOVERY, onDiscovery)
-    end)
+    local ok, err = pcall(plugin.mqttSubscribe, plugin, DISCOVERY, onDiscovery)
     if ok then
         state.subscribed = true
+        -- what was kept from before, and objects a module asked for without MQTT
+        local serials = {}
+        for _, cfg in pairs(catalog) do serials[cfg.serial] = true end
+        for serial in pairs(devices) do serials[serial] = true end
+        for serial in pairs(serials) do follow(ROOT .. "/" .. serial .. "/state") end
+        for key in pairs(entities) do subscribeEntity(key) end
     else
         plugin:log("warn", "MQTT: " .. tostring(err) .. "; is the MQTT client set up (Integrations → MQTT → Client)?")
     end
@@ -555,7 +619,7 @@ end)
 plugin:onCleanup(function()
     if state.saveTimer then plugin:clearTimer(state.saveTimer) save() end
     if state.freshTimer then plugin:clearTimer(state.freshTimer) state.freshTimer = nil end
-    catalog, entities, devices, last, listeners = {}, {}, {}, {}, {}
+    catalog, entities, devices, last, subs, followed, decoded = {}, {}, {}, {}, {}, {}, {}
     state.subscribed, state.started = false, false
 end)
 
@@ -632,7 +696,8 @@ local ALL = [[
 -- Everything boneIO announces, as the plugin maps it; a new entity appears after a reload
 for _, e in ipairs(boneio:entities()) do
     if e.type then
-        expose(e.object, e.type, { path = e.path, name = e.name, area = e.area, readonly = e.readonly })
+        expose(e.object, e.type, { path = e.path, name = e.name, area = e.area, readonly = e.readonly,
+            state_class = e.state_class })
     end
 end
 ]]
@@ -648,7 +713,8 @@ local EXPOSABLE = {
     binary_sensor = { binary_sensor = true },
     climate = { climate = true },
     number = { number = true },
-    sensor = { number = true, temperature = true, humidity = true, illuminance = true },
+    sensor = { number = true, temperature = true, humidity = true, illuminance = true,
+        power = true, energy = true, voltage = true, current = true },
     event = {},
 }
 local ON_OFF = { light = true, switch = true, valve = true }
@@ -701,10 +767,15 @@ plugin:moduleCode(function(cfg, rows)
                     out[#out + 1] = string.format("local %s = %s -- %s", var, v, name)
                     v = var
                 end
-                if as and kinds[as] then
+                local cfgOf = catalog[serial .. "/" .. entity] or {}
+                if METERS[as] and not METERS[as][cfgOf.unit_of_measurement] then
+                    out[#out + 1] = string.format("-- %s: %s is not a unit of %s", name, tostring(cfgOf.unit_of_measurement), as)
+                elseif as and kinds[as] then
                     local area = (r.area and r.area ~= "") and (", area = " .. q(r.area)) or ""
                     local extra = ""
                     if READ_ONLY[as] or (as == "number" and r.kind == "sensor") then extra = ", readonly = true" end
+                    local sc = METERS[as] and cfgOf.state_class ~= METER_STATE_CLASS[as] and cfgOf.state_class
+                    if sc then extra = extra .. ", state_class = " .. q(sc) end
                     out[#out + 1] = string.format("expose(%s, %q, { path = %s, name = %s%s%s })",
                         v, as, q("boneio." .. id), q(r.name), area, extra)
                 end
