@@ -224,6 +224,112 @@ function M.install(opts)
     end
     function env.cancelLogin() if env.lastLogin then env.lastLogin.state = "cancelled" end end
 
+    -- MQTT: subscriptions by filter, publishes recorded; env.mqttSend delivers a message
+    -- to every matching filter, as the broker does
+    env.subscriptions = {}
+    env.published = {}
+    local function topicMatches(topic, filter)
+        local t, f = {}, {}
+        for l in (topic .. "/"):gmatch("([^/]*)/") do t[#t + 1] = l end
+        for l in (filter .. "/"):gmatch("([^/]*)/") do f[#f + 1] = l end
+        for i, l in ipairs(f) do
+            if l == "#" then return true end
+            if t[i] == nil or (l ~= "+" and l ~= t[i]) then return false end
+        end
+        return #t == #f
+    end
+    function Plugin:mqttSubscribe(filter, cb)
+        if env.subscriptions[filter] then error("MQTT " .. filter .. " is subscribed already", 2) end
+        env.subscriptions[filter] = cb
+        return cb
+    end
+    function Plugin:mqttPublish(topic, payload, pubOpts)
+        env.published[#env.published + 1] = { topic = topic, payload = payload, opts = pubOpts }
+        return true
+    end
+    function env.mqttSend(topic, payload)
+        for filter, cb in pairs(env.subscriptions) do
+            if topicMatches(topic, filter) then cb(topic, payload) end
+        end
+    end
+
+    -- JSON: enough of a decoder for the payloads of tests (objects, arrays, strings,
+    -- numbers, true/false/null); nil and an error otherwise, as Plugin:decodeJson
+    local function decode(s)
+        local pos = 1
+        local value
+        local function ws() pos = s:find("[^%s]", pos) or #s + 1 end
+        local function str()
+            local out, i = {}, pos + 1
+            while true do
+                local c = s:sub(i, i)
+                if c == "" then error("unterminated string") end
+                if c == '"' then pos = i + 1 return table.concat(out) end
+                if c == "\\" then
+                    local e = s:sub(i + 1, i + 1)
+                    out[#out + 1] = ({ n = "\n", t = "\t", r = "\r", b = "\b", f = "\f" })[e] or e
+                    i = i + 2
+                else
+                    out[#out + 1] = c
+                    i = i + 1
+                end
+            end
+        end
+        function value()
+            ws()
+            local c = s:sub(pos, pos)
+            if c == "{" then
+                local t = {}
+                pos = pos + 1 ws()
+                if s:sub(pos, pos) == "}" then pos = pos + 1 return t end
+                while true do
+                    ws()
+                    if s:sub(pos, pos) ~= '"' then error("key expected at " .. pos) end
+                    local k = str()
+                    ws()
+                    if s:sub(pos, pos) ~= ":" then error(": expected at " .. pos) end
+                    pos = pos + 1
+                    t[k] = value()
+                    ws()
+                    local d = s:sub(pos, pos)
+                    pos = pos + 1
+                    if d == "}" then return t end
+                    if d ~= "," then error(", expected at " .. pos) end
+                end
+            elseif c == "[" then
+                local t = {}
+                pos = pos + 1 ws()
+                if s:sub(pos, pos) == "]" then pos = pos + 1 return t end
+                while true do
+                    t[#t + 1] = value()
+                    ws()
+                    local d = s:sub(pos, pos)
+                    pos = pos + 1
+                    if d == "]" then return t end
+                    if d ~= "," then error(", expected at " .. pos) end
+                end
+            elseif c == '"' then
+                return str()
+            end
+            for _, w in ipairs({ { "true", true }, { "false", false }, { "null", nil } }) do
+                if s:sub(pos, pos + #w[1] - 1) == w[1] then pos = pos + #w[1] return w[2] end
+            end
+            local num = s:match("^-?%d+%.?%d*[eE]?[-+]?%d*", pos)
+            if num and num ~= "" then pos = pos + #num return tonumber(num) end
+            error("unexpected " .. c .. " at " .. pos)
+        end
+        local v = value()
+        ws()
+        if pos <= #s then error("trailing data at " .. pos) end
+        return v
+    end
+    function Plugin:decodeJson(s)
+        if type(s) ~= "string" or s == "" then return nil, nil end
+        local ok, v = pcall(decode, s)
+        if ok then return v, nil end
+        return nil, tostring(v)
+    end
+
     function Plugin:upsertObject(path, data) env.objects[path] = data end
 
     function Plugin:updateObject(path, patch)

@@ -1,0 +1,38 @@
+{
+  "id": "boneio",
+  "name": "boneIO",
+  "version": "0.1.0",
+  "description": "boneIO Black controllers over MQTT: relays, covers, inputs and sensors, with a wizard that finds them from their Home Assistant discovery",
+  "api": 2,
+  "requires": {
+    "vclu": ">=1.13.0"
+  },
+  "permissions": {
+    "mqtt": {
+      "subscribe": [
+        "boneio/#",
+        "homeassistant/+/+/+/config"
+      ],
+      "publish": [
+        "boneio/+/cmd/#"
+      ],
+      "why": {
+        "pl": "Stany i komendy sterowników boneIO (boneio/…) oraz ich ogłoszenia Home Assistant, z których kreator bierze nazwy i pomieszczenia",
+        "en": "States and commands of boneIO controllers (boneio/…) and their Home Assistant announcements, which give the wizard names and rooms"
+      }
+    }
+  },
+  "author": "vCLU",
+  "form": "form.json",
+  "files": [
+    "init.lua",
+    "form.json",
+    "README.md"
+  ],
+  "docs": [
+    {
+      "title": "README",
+      "file": "README.md"
+    }
+  ]
+}

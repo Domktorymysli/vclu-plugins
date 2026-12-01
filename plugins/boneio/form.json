@@ -1,0 +1,57 @@
+{
+  "code": true,
+  "devices": {
+    "discover": true,
+    "max": 200,
+    "fields": {
+      "id": {
+        "type": "string", "required": true, "readonly": true,
+        "label": { "pl": "Id", "en": "Id" }
+      },
+      "serial": {
+        "type": "string", "required": true, "readonly": true,
+        "label": { "pl": "Sterownik", "en": "Controller" }
+      },
+      "kind": {
+        "type": "enum", "options": ["output", "cover", "input", "button", "sensor"], "required": true, "readonly": true,
+        "optionLabels": {
+          "output": { "pl": "Wyjście", "en": "Output" },
+          "cover": { "pl": "Roleta", "en": "Cover" },
+          "input": { "pl": "Wejście", "en": "Input" },
+          "button": { "pl": "Przycisk", "en": "Button" },
+          "sensor": { "pl": "Czujnik", "en": "Sensor" }
+        },
+        "label": { "pl": "Rodzaj", "en": "Kind" }
+      },
+      "entity": {
+        "type": "string", "required": true, "readonly": true,
+        "label": { "pl": "Id w boneIO", "en": "boneIO id" }
+      },
+      "name": {
+        "type": "string", "required": true,
+        "label": { "pl": "Nazwa", "en": "Name" }
+      },
+      "area": {
+        "type": "string",
+        "label": { "pl": "Pomieszczenie", "en": "Room" }
+      },
+      "expose": {
+        "type": "enum", "options": ["switch", "light", "cover", "binary_sensor", "number", "none"], "default": "none",
+        "optionLabels": {
+          "switch": { "pl": "Przełącznik", "en": "Switch" },
+          "light": { "pl": "Światło", "en": "Light" },
+          "cover": { "pl": "Roleta", "en": "Cover" },
+          "binary_sensor": { "pl": "Czujnik dwustanowy", "en": "Binary sensor" },
+          "number": { "pl": "Wartość", "en": "Value" },
+          "none": { "pl": "Nie wystawiaj", "en": "Don't expose" }
+        },
+        "label": { "pl": "Wystaw jako", "en": "Expose as" }
+      },
+      "bind": {
+        "type": "object",
+        "label": { "pl": "Powiąż z obiektem", "en": "Bind to object" },
+        "description": { "pl": "Tylko wyjście: ścieżka DOUT z Grentona (np. CLU221000002.DOU0001) albo wystawionego VirtualSwitch", "en": "Outputs only: the path of a Grenton DOUT (e.g. CLU221000002.DOU0001) or of an exposed VirtualSwitch" }
+      }
+    }
+  }
+}
