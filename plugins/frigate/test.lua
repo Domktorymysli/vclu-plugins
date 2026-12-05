@@ -166,14 +166,23 @@ answers.events = { err = "connection refused" }
 _, got = env.tick("events")
 check("events HTTP error goes to done", got and got.err == "connection refused")
 
--- BUG (frigate/init.lua:360): Frigate 0.13+ keeps the score in event.data
--- ("top_score": null at the top), so every polled event reads score 0 and is dropped.
--- Verify on a live Frigate before fixing; left out of the run.
--- answers.events = { status = 200, json = { { id = "1796484599.0-new014", camera = "front_door", label = "person",
---     top_score = nil, zones = { "porch" }, start_time = NOW - 5, end_time = nil,
---     data = { type = "object", score = 0.79, top_score = 0.83, box = { 0.4, 0.3, 0.1, 0.4 }, attributes = {} } } } }
--- env.tick("events")
--- check("0.14 event: score from data", frigate:getTotalDetections() == 3)
+-- Frigate 0.13+ keeps the score in event.data ("top_score": null at the top)
+answers.events = { status = 200, json = { { id = "1796484599.0-new014", camera = "front_door", label = "person",
+    top_score = nil, zones = { "porch" }, start_time = NOW - 5, end_time = nil,
+    data = { type = "object", score = 0.79, top_score = 0.83, box = { 0.4, 0.3, 0.1, 0.4 }, attributes = {} } } } }
+env.clearEmits()
+env.tick("events")
+det = env.emitsOf("frigate:detection")
+check("0.14 event: top_score from data", frigate:getTotalDetections() == 3 and det[1] and det[1].data.score == 0.83)
+answers.events = { status = 200, json = { { id = "1796484599.5-new014b", camera = "garage", label = "car",
+    data = { type = "object", score = 0.66 } } } }
+env.tick("events")
+det = env.emitsOf("frigate:detection")
+check("0.14 event without top_score: data.score", frigate:getTotalDetections() == 4 and det[2] and det[2].data.score == 0.66)
+answers.events = { status = 200, json = { { id = "1796484599.9-new014c", camera = "garage", label = "car",
+    data = { type = "object", score = 0.3, top_score = 0.35 } } } }
+env.tick("events")
+check("0.14 event: low score in data is skipped", frigate:getTotalDetections() == 4)
 
 --------------------------------------------------------------------------------
 -- DETECT SWITCH
@@ -202,6 +211,20 @@ for i = before + 1, #env.http do posted[#posted + 1] = env.http[i].url:match("/a
 table.sort(posted)
 check("the control switches every tracked camera", #posted == 2 and posted[1] == "front_door" and posted[2] == "garage")
 check("and reads back off", env.sensors.detection.get() == false and frigate:getData().detectionEnabled == false)
+
+-- HomeKit and Grenton send numbers: 0 is off, not a truthy value
+for _, off in ipairs({ 0, "0" }) do
+    env.sensors.detection:set(true)
+    before = #env.http
+    env.sensors.detection:set(off)
+    local last = tostring(env.http[before + 1] and env.http[before + 1].url)
+    check("the control: " .. type(off) .. " 0 is off", env.sensors.detection.get() == false
+        and last:find("/detect/disable$") ~= nil)
+end
+before = #env.http
+env.sensors.detection:set(1)
+check("the control: 1 is on", env.sensors.detection.get() == true
+    and tostring(env.http[before + 1].url):find("/detect/enable$") ~= nil)
 env.timers = {}
 
 --------------------------------------------------------------------------------
@@ -249,16 +272,17 @@ local function publish(ev)
     subs["nvr/events"]("nvr/events", raw)
 end
 
--- BUG (frigate/init.lua:399): the runtime has no plugin:jsonDecode (PluginAPI.lua has none),
--- so the pcall swallows "attempt to call a nil value" and every MQTT event is dropped.
--- Left out of the run; below a stub stands in for it to test the rest.
--- publish(mqttEvent("new", "1796484600.0-mq0", "front_door", "person", 0.9))
--- check("an MQTT event becomes a detection", #env.emitsOf("frigate:detection") == 1)
-
-Plugin.jsonDecode = function(_, s)
-    if payloads[s] then return payloads[s] end
-    error("bad json")
+-- plugin:decodeJson as in vclu (PluginHelpers.decodeJson): nil, nil for empty, nil and an error
+-- for bad JSON, it does not throw
+Plugin.decodeJson = function(_, s)
+    if not s or s == "" then return nil, nil end
+    if payloads[s] then return payloads[s], nil end
+    return nil, "bad json"
 end
+
+publish(mqttEvent("new", "1796484600.0-mq0", "front_door", "person", 0.9))
+check("an MQTT event becomes a detection", #env.emitsOf("frigate:detection") == 1)
+env.clearEmits()
 
 publish(mqttEvent("new", "1796484600.1-mq1", "front_door", "person", 0.42, { "porch" }))
 check("a weak new event waits", #env.emitsOf("frigate:detection") == 0)
@@ -279,10 +303,13 @@ env.log = {}
 subs["nvr/+/person"]("nvr/garage/person", "2")
 check("person count logged", env.log[1] == "debug: garage: 2 person(s) in frame")
 
--- BUG (frigate/init.lua:422): the prefix goes into a Lua pattern, so "frigate-nvr" (the "-") never matches.
--- Only a debug line is lost; left out of the run.
--- env = harness.install() ... _init({ host = "x", mode = "mqtt", mqttPrefix = "frigate-nvr" })
--- subs["frigate-nvr/+/person"]("frigate-nvr/garage/person", "1")
--- check("a prefix with a dash", env.log[#env.log] == "debug: garage: 1 person(s) in frame")
+-- the prefix is plain text, not a Lua pattern ("-" is a quantifier there)
+env = harness.install({ http = function() return { status = 200, body = "0.14.1" } end })
+subs = {}
+Plugin.mqttSubscribe = function(_, topic, cb) subs[topic] = cb return function() end end
+frigate = dofile(here .. "/init.lua")
+frigate._init({ host = "x", mode = "mqtt", mqttPrefix = "frigate-nvr" })
+subs["frigate-nvr/+/person"]("frigate-nvr/garage/person", "1")
+check("a prefix with a dash", env.log[#env.log] == "debug: garage: 1 person(s) in frame")
 
 os.exit(harness.report())
