@@ -14,24 +14,6 @@ local check = harness.check
 
 local env = harness.install()
 
--- vclu runs gopher-lua, where %d truncates a float; Lua 5.3+ raises instead.
--- The plugin logs dayLength (a float) with %d, so emulate the runtime here.
-local realFormat = string.format
-string.format = function(f, ...)
-    local args = table.pack(...)
-    local i = 0
-    for spec in f:gmatch("%%[-+ #0]*%d*%.?%d*([%a%%])") do
-        if spec ~= "%" then
-            i = i + 1
-            local v = args[i]
-            if (spec == "d" or spec == "i") and math.type(v) == "float" then
-                args[i] = math.tointeger(v < 0 and math.ceil(v) or math.floor(v))
-            end
-        end
-    end
-    return realFormat(f, table.unpack(args, 1, args.n))
-end
-
 -- The harness has setTimeout only; intervals are kept apart so runTimers
 -- fires one-shot timers and the test can see what repeats.
 env.intervals = {}
@@ -113,10 +95,8 @@ check("daytime at noon", sun:isDaytime() == true and sun:isNighttime() == false)
 check("no twilight at noon", sun:isTwilight() == false)
 check("elevation above 45", sun:isElevationAbove(45) and not sun:isElevationAbove(61))
 check("minutes to sunset", near(sun:getMinutesToSunset(), 541, 2))
--- BUG init.lua:153-157: the azimuth is mirrored, (540 - true) % 360. At 12:00 CEST
--- the plugin says 17.4 (north-east) for a sun at 162.3 (south-south-east).
--- check("summer azimuth 162", near(sun:getAzimuth(), 162.31, 1))
--- check("south-facing blinds see the sun", sun:isAzimuthBetween(135, 225))
+check("summer azimuth 162", near(sun:getAzimuth(), 162.31, 1))
+check("south-facing blinds see the sun", sun:isAzimuthBetween(135, 225) and not sun:isAzimuthBetween(315, 45))
 
 -- Registry objects and the position event
 local o = env.objects.sun
@@ -140,13 +120,12 @@ check("getData matches getters", data.sunrise == sun:getSunrise() and data.lastU
 at(2, 2026, 6, 21, 9)
 sun:refresh()
 check("summer 09:00 elevation 39.9", near(sun:getElevation(), 39.89, 0.5))
--- BUG init.lua:153-157: plugin says 76.4
--- check("summer 09:00 azimuth 103 (east)", near(sun:getAzimuth(), 103.43, 1))
+check("summer 09:00 azimuth 103 (east)", near(sun:getAzimuth(), 103.43, 1))
+check("east blinds see the morning sun", sun:isAzimuthBetween(45, 135))
 at(2, 2026, 6, 21, 18)
 sun:refresh()
 check("summer 18:00 elevation 24.0", near(sun:getElevation(), 24.00, 0.5))
--- BUG init.lua:153-157: plugin says 262.0
--- check("summer 18:00 azimuth 278 (west)", near(sun:getAzimuth(), 277.83, 1))
+check("summer 18:00 azimuth 278 (west)", near(sun:getAzimuth(), 277.83, 1))
 at(2, 2026, 6, 21, 22)
 sun:refresh()
 check("night after sunset", sun:isDaytime() == false and sun:getElevation() < 0)
@@ -235,28 +214,32 @@ sun = start(TROMSO)
 check("polar day lasts 24 h", sun:getDayLength() == 1440 and sun:getDayLengthFormatted() == "24:00")
 check("polar day is daytime", sun:isDaytime() == true)
 check("polar day elevation ~43", near(sun:getElevation(), 43.28, 0.5))
--- BUG init.lua:99-101: polar day returns solar noon 720 (12:00) whatever the
--- longitude and zone; NOAA has 12:46 CEST for Tromsø.
--- check("polar day solar noon 12:46", timeNear(sun:getSolarNoon(), "12:46"))
--- BUG init.lua:101 + 310-323: sunset = 1440 schedules sun:set at midnight on a polar day.
--- env.clearEmits(); env.runTimers()
--- check("no sun:set on a polar day", #env.emitsOf("sun:set") == 0)
+-- NOAA: solar noon 12:46 CEST for Tromsø
+check("polar day solar noon 12:46", timeNear(sun:getSolarNoon(), "12:46"))
+check("polar day: no sunrise or sunset", sun:getSunrise() == "--:--" and sun:getSunset() == "--:--"
+    and sun:getMinutesToSunset() == nil)
+env.clearEmits(); env.runTimers()
+check("no sun:rise or sun:set on a polar day", #env.emitsOf("sun:set") == 0 and #env.emitsOf("sun:rise") == 0)
 
 -- Polar night: Tromsø, 21 Dec, 12:00 CET
 at(1, 2026, 12, 21, 12)
 sun = start(TROMSO)
-check("polar night is not daytime", not sun:isDaytime() and sun:isNighttime())
+check("polar night is not daytime", sun:isDaytime() == false and sun:isNighttime())
+check("polar night day length 0", sun:getDayLength() == 0 and env.objects.sun.isDaytime == false)
 check("polar night sun below horizon", sun:getElevation() < 0 and near(sun:getElevation(), -3.14, 0.5))
 env.runTimers()
 check("polar night no rise or set events", #env.emitsOf("sun:rise") == 0 and #env.emitsOf("sun:set") == 0)
 
--- BUG init.lua:223: going into polar night keeps the last day's times, so the
--- registry still shows a sunrise and sunset, and sun:rise/sun:set get scheduled.
--- at(1, 2026, 11, 15, 6)
--- sun = start(TROMSO)                 -- plugin: sunrise 09:19, sunset 13:39
--- at(1, 2026, 12, 21, 6)
--- sun:refresh()
--- check("polar night drops yesterday's sunrise", sun:getSunrise() ~= "09:19")
--- check("polar night: only the midnight timer", env.pendingTimers() == 1)
+-- Going into polar night drops the last day's times
+at(1, 2026, 11, 15, 6)
+sun = start(TROMSO)                 -- sunrise 09:19, sunset 13:39
+check("before polar night: sunrise", timeNear(sun:getSunrise(), "09:19"))
+at(1, 2026, 12, 21, 6)
+sun:refresh()
+check("polar night drops yesterday's times", sun:getSunrise() == "--:--" and sun:getSunset() == "--:--"
+    and sun:getSolarNoon() == "--:--" and sun:getDayLength() == 0)
+check("polar night: registry cleared", env.objects.sun.sunrise == "--:--" and env.objects.sun.sunset == "--:--"
+    and env.objects.sun.dayLength == 0)
+check("polar night: only the midnight timer", env.pendingTimers() == 1)
 
 os.exit(harness.report())
