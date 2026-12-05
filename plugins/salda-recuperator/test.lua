@@ -171,26 +171,25 @@ end
 check("the password is not in the log", not leaked)
 
 --------------------------------------------------------------------------------
--- Bugs found, kept out of the run
+-- Rounding and a failed setpoint read
 --------------------------------------------------------------------------------
 
--- parseTemp (init.lua:92) floors num/10*100: 20.4 °C comes out as 20.39, -4.4 as -4.41.
--- device.data = row({ [1] = "204", [10] = "-44", [16] = "60" })
--- env.tick("fetch")
--- check("20.4 and -4.4 read exactly", salda:getSupplyAir() == 20.4 and salda:getOutsideAir() == -4.4)
+device.data = row({ [1] = "204", [10] = "-44", [16] = "60" })
+env.tick("fetch")
+check("20.4 and -4.4 read exactly", salda:getSupplyAir() == 20.4 and salda:getOutsideAir() == -4.4)
 
--- A failed setpoint request (init.lua:247-251) sets the setpoint to 0, out of 15-30.
--- device.data = row({ [1] = "215", [16] = "60" })
--- env.tick("fetch")
--- device.fail["FUNC(4,1,3,0,111)"] = { err = "timeout" }
--- env.tick("fetch")
--- check("a failed setpoint read keeps the setpoint", salda:getTemperature() == 22)
--- device.fail["FUNC(4,1,3,0,111)"] = nil
+device.data = row({ [1] = "215", [16] = "60" })
+env.tick("fetch")
+local emitsBefore = #env.emits
+device.fail["FUNC(4,1,3,0,111)"] = { err = "timeout" }
+env.tick("fetch")
+check("a failed setpoint read keeps the setpoint", salda:getTemperature() == 22
+    and env.objects.data.temperature == 22)
+check("a failed setpoint read is not a change", #env.emits == emitsBefore)
+device.fail["FUNC(4,1,3,0,111)"] = nil
 
--- setFanSpeed (init.lua:444) clamps but does not round: 2.5 is sent as FUNC(4,1,6,0,2.5).
--- salda:setFanSpeed(2.5)
--- check("a fractional level is rounded", device.sent[#device.sent] == "FUNC(4,1,6,0,3)"
---     or device.sent[#device.sent] == "FUNC(4,1,6,0,2)")
+salda:setFanSpeed(2.5)
+check("a fractional level is rounded", device.sent[#device.sent] == "FUNC(4,1,6,0,3)")
 
 --------------------------------------------------------------------------------
 -- Config and cleanup
