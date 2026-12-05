@@ -8,7 +8,7 @@
 
 local timeSync = Plugin:new("time-sync", {
     name = "Time Sync",
-    version = "1.1.0",
+    version = "1.1.1",
     description = "Time synchronization from internet"
 })
 
@@ -27,6 +27,7 @@ local state = {
     timezone = "",
     utcOffset = "",
     offsetSeconds = 0,
+    zoneOffset = 0,
     dayOfWeek = 0,
     dayOfYear = 0,
     weekNumber = 0,
@@ -36,6 +37,7 @@ local state = {
 }
 
 local poller = nil
+local MIN_INTERVAL = 60
 
 --------------------------------------------------------------------------------
 -- HELPERS
@@ -47,6 +49,28 @@ local function getCurrentTimestamp()
     end
     local elapsed = os.time() - state.localAtSync
     return state.syncedTimestamp + elapsed
+end
+
+-- Zone offset in seconds: utc_offset, else raw_offset + dst_offset
+local function zoneOffset(json)
+    local sign, h, m = tostring(json.utc_offset or ""):match("^([+-])(%d%d):(%d%d)$")
+    if sign then
+        local secs = tonumber(h) * 3600 + tonumber(m) * 60
+        return sign == "-" and -secs or secs
+    end
+    return timeSync:coerceNumber(json.raw_offset, 0) + timeSync:coerceNumber(json.dst_offset, 0)
+end
+
+-- Date table in the synced zone; local time before the first sync
+local function zoneDate(ts)
+    if state.syncedTimestamp == 0 then
+        return os.date("*t", ts)
+    end
+    return os.date("!*t", ts + state.zoneOffset)
+end
+
+local function zoneFormat(format, ts)
+    return os.date("!" .. format, ts + state.zoneOffset)
 end
 
 local function parseResponse(json)
@@ -66,6 +90,7 @@ local function parseResponse(json)
         timezone = timeSync:coerceString(json.timezone, ""),
         utcOffset = timeSync:coerceString(json.utc_offset, ""),
         offsetSeconds = timeSync:coerceNumber(json.raw_offset, 0),
+        zoneOffset = zoneOffset(json),
         dayOfWeek = timeSync:coerceNumber(json.day_of_week, 0),
         dayOfYear = timeSync:coerceNumber(json.day_of_year, 0),
         weekNumber = timeSync:coerceNumber(json.week_number, 0),
@@ -76,7 +101,7 @@ local function parseResponse(json)
 end
 
 local function currentMinutes()
-    local t = os.date("*t", getCurrentTimestamp())
+    local t = zoneDate(getCurrentTimestamp())
     return t.hour * 60 + t.min
 end
 
@@ -87,6 +112,10 @@ end
 timeSync:onInit(function(config)
     local timezone = timeSync:coerceString(config.timezone, "Europe/Warsaw")
     local interval = timeSync:coerceNumber(config.interval, 3600)
+    -- 0 = manual only; shorter than a minute would flood WorldTimeAPI
+    if interval > 0 and interval < MIN_INTERVAL then
+        interval = MIN_INTERVAL
+    end
     local autoSync = timeSync:coerceBool(config.autoSync, true)
 
     timeSync:log("info", string.format(
@@ -116,7 +145,10 @@ timeSync:onInit(function(config)
         retry = { maxAttempts = 3, backoff = 2000 },
 
         onTick = function(done)
-            local url = "http://worldtimeapi.org/api/timezone/" .. timezone
+            -- Current zone, so setTimezone takes effect on the next sync
+            local zone = timeSync:coerceString((timeSync.config or {}).timezone, "")
+            if zone == "" then zone = timezone end
+            local url = "http://worldtimeapi.org/api/timezone/" .. zone
 
             timeSync:httpRequest({
                 url = url,
@@ -136,8 +168,10 @@ timeSync:onInit(function(config)
 
                 local localNow = os.time()
                 local drift = data.timestamp - localNow
-                local oldHour = state.syncedTimestamp > 0
-                    and os.date("*t", state.syncedTimestamp).hour or -1
+                local oldHour = -1
+                if state.syncedTimestamp > 0 then
+                    oldHour = zoneDate(state.syncedTimestamp).hour
+                end
 
                 -- Update state
                 state.ready = true
@@ -149,6 +183,7 @@ timeSync:onInit(function(config)
                 state.timezone = data.timezone
                 state.utcOffset = data.utcOffset
                 state.offsetSeconds = data.offsetSeconds
+                state.zoneOffset = data.zoneOffset
                 state.dayOfWeek = data.dayOfWeek
                 state.dayOfYear = data.dayOfYear
                 state.weekNumber = data.weekNumber
@@ -187,7 +222,7 @@ timeSync:onInit(function(config)
                 }, { throttle = 60000 })
 
                 -- Hour change event
-                local newHour = os.date("*t", data.timestamp).hour
+                local newHour = zoneDate(data.timestamp).hour
                 if oldHour >= 0 and oldHour ~= newHour then
                     timeSync:emit("time:hourChanged", {
                         hour = newHour,
@@ -206,7 +241,11 @@ timeSync:onInit(function(config)
         end
     })
 
-    poller:start()
+    if interval > 0 then
+        poller:start()
+    elseif autoSync then
+        poller:poll()
+    end
 end)
 
 timeSync:onCleanup(function()
@@ -292,29 +331,29 @@ function timeSync:getFormatted(format)
     if state.syncedTimestamp == 0 then
         return "--:--:--"
     end
-    return os.date(format or "%H:%M:%S", getCurrentTimestamp())
+    return zoneFormat(format or "%H:%M:%S", getCurrentTimestamp())
 end
 
 function timeSync:getFormattedDate(format)
     if state.syncedTimestamp == 0 then
         return "----/--/--"
     end
-    return os.date(format or "%Y-%m-%d", getCurrentTimestamp())
+    return zoneFormat(format or "%Y-%m-%d", getCurrentTimestamp())
 end
 
 function timeSync:getHour()
     if state.syncedTimestamp == 0 then return 0 end
-    return tonumber(os.date("%H", getCurrentTimestamp())) or 0
+    return zoneDate(getCurrentTimestamp()).hour
 end
 
 function timeSync:getMinute()
     if state.syncedTimestamp == 0 then return 0 end
-    return tonumber(os.date("%M", getCurrentTimestamp())) or 0
+    return zoneDate(getCurrentTimestamp()).min
 end
 
 function timeSync:getSecond()
     if state.syncedTimestamp == 0 then return 0 end
-    return tonumber(os.date("%S", getCurrentTimestamp())) or 0
+    return zoneDate(getCurrentTimestamp()).sec
 end
 
 function timeSync:isBetween(startHour, startMin, endHour, endMin)

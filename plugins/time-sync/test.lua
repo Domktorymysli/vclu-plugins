@@ -10,8 +10,8 @@ local harness = dofile(here .. "/../../test/harness.lua")
 local check = harness.check
 
 local realTime, realDate = os.time, os.date
--- Saturday 2026-12-05 23:30:00 on this machine's clock, so hour checks hold in any TZ
-local TS = realTime({ year = 2026, month = 12, day = 5, hour = 23, min = 30, sec = 0 })
+-- Saturday 2026-12-05 23:30:00 in Warsaw (22:30 UTC); hours follow the zone, not the host
+local TS = 1796509800
 local now = TS - 5   -- the local clock is 5 s behind the server
 os.time = function(t) if t then return realTime(t) end return now end
 
@@ -19,7 +19,7 @@ os.time = function(t) if t then return realTime(t) end return now end
 local function worldtime(ts)
     return {
         abbreviation = "CET", client_ip = "203.0.113.7",
-        datetime = realDate("%Y-%m-%dT%H:%M:%S", ts) .. ".123456+01:00",
+        datetime = realDate("!%Y-%m-%dT%H:%M:%S", ts + 3600) .. ".123456+01:00",
         day_of_week = 6, day_of_year = 339, dst = false, dst_from = nil, dst_offset = 0, dst_until = nil,
         raw_offset = 3600, timezone = "Europe/Warsaw", unixtime = ts,
         utc_datetime = realDate("!%Y-%m-%dT%H:%M:%S", ts) .. ".123456+00:00",
@@ -95,7 +95,7 @@ now = TS + 3600
 answer.json.day_of_week = 0
 env.tick("sync")
 local hc = env.emitsOf("time:hourChanged")
-check("a new hour emits hourChanged", #hc == 1 and hc[1].data.hour == realDate("*t", TS + 3600).hour
+check("a new hour emits hourChanged", #hc == 1 and hc[1].data.hour == 0
     and hc[1].data.timestamp == TS + 3600)
 check("no drift now", timeSync:getDrift() == 0)
 
@@ -148,9 +148,7 @@ check("sync() asks again", #env.http == before + 1)
 timeSync:setTimezone("Europe/London")
 check("setTimezone stores, logs and syncs", config.timezone == "Europe/London" and #env.http == before + 2
     and env.log[#env.log - 1] == "info: Timezone changed to: Europe/London")
--- BUG (time-sync/init.lua:119): the URL uses the timezone captured at init (line 88),
--- so setTimezone changes nothing on the server side. Left out of the run.
--- check("setTimezone asks for the new zone", env.http[#env.http].url == "http://worldtimeapi.org/api/timezone/Europe/London")
+check("setTimezone asks for the new zone", env.http[#env.http].url == "http://worldtimeapi.org/api/timezone/Europe/London")
 
 timeSync._cleanup()
 check("cleanup stops the poller", env.pollers.sync.started == false)
@@ -169,23 +167,53 @@ check("autoSync off: no sync at start", pollerOpts.sync.immediate == false and p
 env.tick("sync")
 check("configured zone in the URL", env.http[1].url == "http://worldtimeapi.org/api/timezone/America/New_York")
 
--- BUG (time-sync/init.lua:113, 209): README says interval 0 = manual sync only, but the poller is
--- started with interval 0 and the runtime clamps that to 10 ms (timers.go MinIntervalMs), so it
--- asks WorldTimeAPI non-stop. Left out of the run.
--- env = harness.install()
--- timeSync = dofile(here .. "/init.lua")
--- timeSync._init({ interval = 0, autoSync = false })
--- check("interval 0 starts no timer", not env.pollers.sync.started)
+-- interval 0 = manual sync only (the runtime would clamp 0 to 10 ms)
+env = harness.install({ http = function() return { status = 200, json = worldtime(TS) } end })
+timeSync = dofile(here .. "/init.lua")
+timeSync._init({ interval = 0, autoSync = false })
+check("interval 0 starts no timer", not env.pollers.sync.started and #env.http == 0)
+timeSync:sync()
+check("interval 0: manual sync works", #env.http == 1 and timeSync:isReady())
 
--- BUG (time-sync/init.lua:79, 140, 190, 295-317): hours come from os.date in the host's zone,
--- not the configured one. On a UTC host (Docker without /etc/localtime) Warsaw 15:30 reads 14.
--- Left out of the run.
--- os.date = function(f, t) f = f or "%c" if f:sub(1, 1) ~= "!" then f = "!" .. f end return realDate(f, t) end
--- env = harness.install({ http = function() return { status = 200, json = worldtime(1796481000) } end })
--- timeSync = dofile(here .. "/init.lua")
--- timeSync._init({})
--- env.tick("sync")
--- check("hour in the configured zone", timeSync:getHour() == 15)
--- os.date = realDate
+env = harness.install({ http = function() return { status = 200, json = worldtime(TS) } end })
+timeSync = dofile(here .. "/init.lua")
+timeSync._init({ interval = 0 })
+check("interval 0 with autoSync: one sync at start, no timer", not env.pollers.sync.started and #env.http == 1)
+
+env = harness.install()
+pollerOpts = {}
+basePoller = Plugin.poller
+Plugin.poller = function(self, name, o) pollerOpts[name] = o return basePoller(self, name, o) end
+timeSync = dofile(here .. "/init.lua")
+timeSync._init({ interval = 5, autoSync = false })
+check("interval below a minute is raised to 60 s", env.pollers.sync.started and pollerOpts.sync.interval == 60000)
+
+-- Hours in the configured zone, also on a UTC host (Docker without /etc/localtime)
+os.date = function(f, t) f = f or "%c" if f:sub(1, 1) ~= "!" then f = "!" .. f end return realDate(f, t) end
+env = harness.install({ http = function() return { status = 200, json = worldtime(1796481000) } end })
+timeSync = dofile(here .. "/init.lua")
+timeSync._init({})
+env.tick("sync")
+check("hour in the configured zone", timeSync:getHour() == 15 and timeSync:getFormatted("%H:%M") == "15:30")
+check("range in the configured zone", timeSync:isBetween(15, 0, 16, 0) == true and timeSync:isBetween(14, 0, 15, 0) == false)
+os.date = realDate
+
+-- Offset from raw_offset + dst_offset when utc_offset is missing
+local summer = worldtime(1796481000)
+summer.utc_offset, summer.raw_offset, summer.dst_offset = nil, 3600, 3600
+env = harness.install({ http = function() return { status = 200, json = summer } end })
+timeSync = dofile(here .. "/init.lua")
+timeSync._init({})
+env.tick("sync")
+check("offset from raw_offset + dst_offset", timeSync:getHour() == 16)
+
+-- New York zone: 14:30 UTC is 09:30 EST
+local ny = worldtime(1796481000)
+ny.utc_offset, ny.timezone = "-05:00", "America/New_York"
+env = harness.install({ http = function() return { status = 200, json = ny } end })
+timeSync = dofile(here .. "/init.lua")
+timeSync._init({ timezone = "America/New_York" })
+env.tick("sync")
+check("negative offset", timeSync:getHour() == 9 and timeSync:getMinute() == 30)
 
 os.exit(harness.report())

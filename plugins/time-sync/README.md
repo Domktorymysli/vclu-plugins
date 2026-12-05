@@ -19,6 +19,10 @@ Synchronizacja czasu z internetowych serwerów czasu (WorldTimeAPI).
 | `true`   | `0`      | Tylko sync przy starcie |
 | `false`  | `0`      | Tylko manualny `time:sync()`, używa lokalnego `os.time()` |
 
+Interwał krótszy niż 60 s jest podnoszony do 60 s.
+
+Godziny, `isBetween`, `getFormatted` i `time:hourChanged` liczone są w skonfigurowanej strefie (offset z WorldTimeAPI), niezależnie od strefy maszyny. `setTimezone` działa od następnej synchronizacji.
+
 **Uwaga:** Bez synchronizacji (`autoSync=false`, `interval=0`) plugin zwraca czas systemowy maszyny na której działa vCLU.
 
 ### Przykładowe strefy czasowe
