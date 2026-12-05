@@ -40,7 +40,7 @@
 
 local plugin = Plugin:new("influx-metrics", {
     name = "InfluxDB Metrics",
-    version = "1.2.0",
+    version = "1.2.1",
     description = "Send metrics to InfluxDB/Telegraf/VictoriaMetrics"
 })
 
@@ -141,7 +141,8 @@ local function formatTags(tags)
 
     for _, kv in ipairs(keys) do
         local v = tags[kv.orig]
-        if v ~= nil then
+        -- InfluxDB rejects an empty tag value, and the whole batch with it
+        if v ~= nil and tostring(v) ~= "" then
             table.insert(parts, escapeKey(kv.slug) .. "=" .. escapeTagValue(v))
         end
     end
@@ -364,6 +365,8 @@ end
 --------------------------------------------------------------------------------
 
 local collectors = {}
+-- Every collector, with an id or not, so cleanup stops them all
+local allCollectors = {}
 
 --------------------------------------------------------------------------------
 -- PLUGIN LIFECYCLE
@@ -375,10 +378,11 @@ end)
 
 plugin:onCleanup(function()
     -- Stop all collectors
-    for id, collector in pairs(collectors) do
+    for _, collector in ipairs(allCollectors) do
         collector:stop()
     end
     collectors = {}
+    allCollectors = {}
     plugin:log("info", "All collectors stopped")
 end)
 
@@ -397,6 +401,7 @@ function plugin:create(config, id)
     end
 
     local collector = MetricCollector:new(config)
+    table.insert(allCollectors, collector)
 
     if id then
         collectors[id] = collector
@@ -429,6 +434,9 @@ function plugin:remove(id)
     if collector then
         collector:stop()
         collectors[id] = nil
+        for i, c in ipairs(allCollectors) do
+            if c == collector then table.remove(allCollectors, i) break end
+        end
     end
 end
 

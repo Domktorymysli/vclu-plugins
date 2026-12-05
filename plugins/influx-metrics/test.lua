@@ -97,10 +97,11 @@ check("tag value escaped", body[1]:find("name=Pokój\\ dzienny\\,\\ okno\\=N val
 check("counter defaults to 1i", body[2] == "door_opened value=1i")
 check("invalid measurement dropped", #body == 2 and logged("warn", "Invalid measurement name"))
 check("no valid field dropped", logged("warn", "No valid fields for measurement: empty"))
--- BUG init.lua:142-147: an empty tag value is written as "room=", which InfluxDB
--- rejects with "missing tag value", and the whole batch with it.
--- n:gauge("t", 1, { room = "" }); n:flush()
--- check("empty tag value left out", env.http[#env.http].body == "t value=1")
+-- InfluxDB rejects an empty tag value ("missing tag value") and the whole batch
+n:gauge("t", 1, { room = "" }); n:flush()
+check("empty tag value left out", env.http[#env.http].body == "t value=1")
+n:write("t", 2, { room = "", floor = "1" }, 1792800000); n:flush()
+check("rest of the point still written", env.http[#env.http].body == "t,floor=1 value=2 1792800000")
 
 -- Timestamp precision
 local p = metrics:create({ url = "http://x/write", interval = 0, precision = "ms" })
@@ -181,12 +182,14 @@ check("remove stops the timer and forgets the id", metrics:get("kitchen") == nil
     and k1._timer == nil and #metrics:list() == 1)
 local garageTimer = k2._timer
 k2:gauge("b", 2)
+m:gauge("c", 3)
+f._buffer = {}
 before = #env.http
 metrics._cleanup()
-check("cleanup flushes named collectors", #env.http == before + 1 and env.http[#env.http].body == "b value=2")
+check("cleanup flushes named collectors", #env.http == before + 2 and env.http[#env.http].body == "b value=2")
+check("cleanup flushes a collector without an id",
+    env.http[before + 1].body == "c,host=vclu,room=global value=3")
 check("cleanup stops their timers", env.intervals[garageTimer] == nil and #metrics:list() == 0)
--- A collector without an id is not tracked, so cleanup does not stop it: the
--- 60 s timer from `m` is still set (the runtime clears plugin timers itself).
-check("untracked collector keeps its timer", env.intervals[m._timer] ~= nil)
+check("cleanup stops a collector without an id", m._timer == nil and next(env.intervals) == nil)
 
 os.exit(harness.report())
