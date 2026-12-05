@@ -351,6 +351,24 @@
         "init.lua": "f7288a1f781babc9ab5ef976ff0c522d9b2407637f259ab2abcafd495fc3f87c",
         "README.md": "503d7ee91558a549d90dee100db27fe44ba1d50e22dd328c5e690d1e2410330d"
       }
+    },
+    {
+      "id": "boneio",
+      "name": "boneIO",
+      "version": "0.3.0",
+      "description": "Sterowniki boneIO Black przez MQTT: wszystko, co ogłaszają (wyjścia, rolety, wejścia i przyciski, czujniki, Modbus, termostaty), z kreatorem",
+      "author": "vCLU",
+      "path": "plugins/boneio",
+      "tags": [
+        "boneio",
+        "mqtt",
+        "modbus",
+        "factory",
+        "wizard"
+      ],
+      "requires": {
+        "vclu": ">=1.14.0"
+      }
     }
   ]
 }

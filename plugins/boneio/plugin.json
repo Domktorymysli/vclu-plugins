@@ -1,0 +1,38 @@
+{
+  "id": "boneio",
+  "name": "boneIO",
+  "version": "0.3.0",
+  "description": "boneIO Black controllers over MQTT: everything they announce (outputs, covers, inputs, buttons, sensors, Modbus, thermostats), with a wizard",
+  "api": 2,
+  "requires": {
+    "vclu": ">=1.14.0"
+  },
+  "permissions": {
+    "mqtt": {
+      "subscribe": [
+        "boneio/#",
+        "homeassistant/+/+/+/config"
+      ],
+      "publish": [
+        "boneio/+/cmd/#"
+      ],
+      "why": {
+        "pl": "Stany i komendy boneIO (boneio/…) oraz ogłoszenia Home Assistant z nazwami i pomieszczeniami. Plugin czyta ogłoszenia wszystkich urządzeń, zostawia tylko boneIO, innych nie zapisuje",
+        "en": "States and commands of boneIO (boneio/…) and Home Assistant announcements with names and rooms. The plugin reads every device's announcements, keeps only boneIO's, stores no others"
+      }
+    }
+  },
+  "author": "vCLU",
+  "form": "form.json",
+  "files": [
+    "init.lua",
+    "form.json",
+    "README.md"
+  ],
+  "docs": [
+    {
+      "title": "README",
+      "file": "README.md"
+    }
+  ]
+}
