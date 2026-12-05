@@ -8,7 +8,7 @@
 
 local telegram = Plugin:new("telegram", {
     name = "Telegram Notifications",
-    version = "1.4.0",
+    version = "1.4.1",
     description = "Telegram Bot - send and receive messages"
 })
 
@@ -17,6 +17,8 @@ local telegram = Plugin:new("telegram", {
 --------------------------------------------------------------------------------
 
 local DEFAULT_API_BASE = "https://api.telegram.org/bot"
+-- 429 retry_after up to this is waited out once; a longer flood ban is an error
+local MAX_RETRY_AFTER = 60
 
 --------------------------------------------------------------------------------
 -- STATE
@@ -36,12 +38,32 @@ local state = {
 local apiBase = DEFAULT_API_BASE
 local pollingOffset = 0
 local updatePoller = nil
+local defaultParseMode = "HTML"
 
 --------------------------------------------------------------------------------
 -- HELPERS
 --------------------------------------------------------------------------------
 
-local function apiRequest(method, params, callback)
+-- Network errors can carry the request URL, and with it the token
+local function scrub(err)
+    local token = telegram.config.botToken
+    err = tostring(err)
+    if token and token ~= "" then
+        local i, j = err:find(token, 1, true)
+        while i do
+            err = err:sub(1, i - 1) .. "<token>" .. err:sub(j + 1)
+            i, j = err:find(token, i + 7, true)
+        end
+    end
+    return err
+end
+
+local function escapeHtml(s)
+    s = tostring(s):gsub("&", "&amp;"):gsub("<", "&lt;"):gsub(">", "&gt;")
+    return s
+end
+
+local function apiRequest(method, params, callback, retried)
     local url = apiBase .. telegram.config.botToken .. "/" .. method
 
     telegram:httpRequest({
@@ -52,16 +74,18 @@ local function apiRequest(method, params, callback)
         parseJson = "always",
         log = { redact = true }
     }, function(resp)
-        if resp.err then
-            state.lastError = resp.err
-            telegram:log("error", "API error: " .. tostring(resp.err))
-            telegram:emit("telegram:error", { error = resp.err, method = method })
-            if callback then callback(nil, resp.err) end
+        -- A non-2xx answer still has Telegram's JSON: its description beats "HTTP <status>"
+        local json = resp.json
+        if resp.err and not (type(json) == "table" and json.ok == false) then
+            local err = scrub(resp.err)
+            state.lastError = err
+            telegram:log("error", "API error: " .. err)
+            telegram:emit("telegram:error", { error = err, method = method })
+            if callback then callback(nil, err) end
             return
         end
 
-        local json = resp.json
-        if not json then
+        if type(json) ~= "table" then
             local err = "Invalid JSON response"
             state.lastError = err
             if callback then callback(nil, err) end
@@ -69,14 +93,26 @@ local function apiRequest(method, params, callback)
         end
 
         if json.ok then
+            state.lastError = nil
             if callback then callback(json.result, nil) end
-        else
-            local err = json.description or "Unknown error"
-            state.lastError = err
-            telegram:log("error", "Telegram API: " .. err)
-            telegram:emit("telegram:error", { error = err, method = method })
-            if callback then callback(nil, err) end
+            return
         end
+
+        local err = json.description or resp.err or "Unknown error"
+        -- Sends wait out a short 429 once; getUpdates leaves it to the poller's backoff
+        local wait = tonumber(json.parameters and json.parameters.retry_after)
+        if json.error_code == 429 and wait and wait <= MAX_RETRY_AFTER and not retried and method ~= "getUpdates" then
+            telegram:log("warn", "Rate limited on " .. method .. ", retry in " .. wait .. "s")
+            telegram:setTimeout(math.max(wait, 1) * 1000, function()
+                apiRequest(method, params, callback, true)
+            end)
+            return
+        end
+
+        state.lastError = err
+        telegram:log("error", "Telegram API: " .. err)
+        telegram:emit("telegram:error", { error = err, method = method, retryAfter = wait })
+        if callback then callback(nil, err) end
     end)
 end
 
@@ -99,11 +135,13 @@ local function processUpdate(update)
             replyTo = msg.reply_to_message and msg.reply_to_message.message_id
         }
 
-        if msg.text and msg.text:sub(1, 1) == "/" then
-            local command = msg.text:match("^(/[%w_]+)")
-            local args = msg.text:match("^/[%w_]+%s+(.+)$")
+        -- /cmd, /cmd args, /cmd@bot args; a lone "/" is just a message
+        local command, bot, rest = (msg.text or ""):match("^(/[%w_]+)@?([%w_]*)(.*)$")
+        local forUs = command and (bot == "" or state.botUsername == "" or bot:lower() == state.botUsername:lower())
+        if forUs then
             data.command = command
-            data.args = args
+            data.args = rest:match("^%s+(.-)%s*$")
+            if data.args == "" then data.args = nil end
 
             telegram:log("debug", "Command: " .. command .. " from " .. (data.from.username or tostring(data.from.id)))
             telegram:emit("telegram:command", data)
@@ -143,7 +181,7 @@ telegram:onInit(function(config)
         return
     end
 
-    local parseMode = telegram:coerceString(config.defaultParseMode, "HTML")
+    defaultParseMode = telegram:coerceString(config.defaultParseMode, "HTML")
     local enablePolling = telegram:coerceBool(config.enablePolling, true)
     local pollingInterval = telegram:coerceNumber(config.pollingInterval, 5)
 
@@ -254,7 +292,7 @@ function telegram:send(text, options, callback)
     local params = {
         chat_id = chatId,
         text = text,
-        parse_mode = options.parseMode or self.config.defaultParseMode,
+        parse_mode = options.parseMode or defaultParseMode,
         disable_notification = options.silent and "true" or nil,
         reply_to_message_id = options.replyTo
     }
@@ -288,7 +326,7 @@ function telegram:sendSilent(text, options, callback)
 end
 
 function telegram:alert(title, message, callback)
-    local text = "<b>" .. title .. "</b>\n" .. message
+    local text = "<b>" .. escapeHtml(title) .. "</b>\n" .. escapeHtml(message)
     self:send(text, { parseMode = "HTML" }, callback)
 end
 
@@ -311,7 +349,7 @@ function telegram:sendPhoto(photoUrl, options, callback)
         chat_id = options.chatId or self.config.chatId,
         photo = photoUrl,
         caption = options.caption,
-        parse_mode = options.parseMode or self.config.defaultParseMode
+        parse_mode = options.parseMode or defaultParseMode
     }
 
     apiRequest("sendPhoto", params, function(result, err)

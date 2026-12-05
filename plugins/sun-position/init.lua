@@ -8,7 +8,7 @@
 
 local sun = Plugin:new("sun-position", {
     name = "Sun Position & Astronomy",
-    version = "1.1.0",
+    version = "1.1.1",
     description = "Sun position, sunrise/sunset, moon phases"
 })
 
@@ -95,16 +95,18 @@ local function calculateSunTimes(lat, lon, timestamp, tzOffset)
     local cosHA = (math.cos(ZENITH * RAD) / (math.cos(latRad) * math.cos(decl)))
         - math.tan(latRad) * math.tan(decl)
 
+    local solarNoon = 720 - (4 * lon) - eqTime + (tzOffset * 60)
+
+    -- Polar night / polar day: no sunrise or sunset
     if cosHA > 1 then
-        return nil, nil, 720
+        return nil, nil, nil, "night"
     elseif cosHA < -1 then
-        return 0, 1440, 720
+        return nil, nil, solarNoon, "day"
     end
 
     local haRad = math.acos(cosHA)
     local haDeg = haRad * DEG
 
-    local solarNoon = 720 - (4 * lon) - eqTime + (tzOffset * 60)
     local sunrise = solarNoon - (haDeg * 4)
     local sunset = solarNoon + (haDeg * 4)
 
@@ -152,8 +154,11 @@ local function calculateSunPosition(lat, lon, timestamp, tzOffset)
         cosAzimuth = math.max(-1, math.min(1, cosAzimuth))
         azimuth = math.acos(cosAzimuth) * DEG
 
+        -- NOAA: degrees clockwise from north
         if ha > 0 then
-            azimuth = 360 - azimuth
+            azimuth = (azimuth + 180) % 360
+        else
+            azimuth = (540 - azimuth) % 360
         end
     end
 
@@ -216,19 +221,22 @@ local function updateCalculations()
     state.latitude = config.latitude
     state.longitude = config.longitude
 
-    local sunrise, sunset, solarNoon = calculateSunTimes(
+    local sunrise, sunset, solarNoon, polar = calculateSunTimes(
         config.latitude, config.longitude, now, config.timezoneOffset or 1
     )
 
+    -- No sunrise or sunset in polar day/night: yesterday's times are dropped
+    state.sunrise = sunrise
+    state.sunset = sunset
+    state.solarNoon = solarNoon
     if sunrise then
-        state.sunrise = sunrise
-        state.sunset = sunset
-        state.solarNoon = solarNoon
         state.dayLength = sunset - sunrise
-        state.sunriseTime = minutesToTime(sunrise)
-        state.sunsetTime = minutesToTime(sunset)
-        state.solarNoonTime = minutesToTime(solarNoon)
+    else
+        state.dayLength = polar == "day" and 1440 or 0
     end
+    state.sunriseTime = minutesToTime(sunrise)
+    state.sunsetTime = minutesToTime(sunset)
+    state.solarNoonTime = minutesToTime(solarNoon)
 
     local azimuth, elevation = calculateSunPosition(
         config.latitude, config.longitude, now, config.timezoneOffset or 1
@@ -238,7 +246,11 @@ local function updateCalculations()
     state.zenith = 90 - state.elevation
 
     local nowMins = currentMinutes()
-    state.isDaytime = sunrise and sunset and nowMins >= sunrise and nowMins < sunset
+    if sunrise then
+        state.isDaytime = nowMins >= sunrise and nowMins < sunset
+    else
+        state.isDaytime = polar == "day"
+    end
     state.isTwilight = elevation >= -6 and elevation < 0
 
     local phase, illum, age, phaseName = calculateMoonPhase(now)
@@ -288,6 +300,7 @@ local function scheduleEvents()
     if timers.sunrise then sun:clearTimer(timers.sunrise) end
     if timers.sunset then sun:clearTimer(timers.sunset) end
     if timers.noon then sun:clearTimer(timers.noon) end
+    timers.sunrise, timers.sunset, timers.noon = nil, nil, nil
 
     -- Schedule sunrise event
     if state.sunrise then
@@ -349,7 +362,7 @@ sun:onInit(function(config)
     config.timezoneOffset = sun:coerceNumber(config.timezoneOffset, 1)
 
     sun:log("info", string.format(
-        "Initializing: lat=%.4f, lon=%.4f, tz=UTC%+d",
+        "Initializing: lat=%.4f, lon=%.4f, tz=UTC%+g",
         config.latitude, config.longitude, config.timezoneOffset
     ))
 
@@ -378,7 +391,7 @@ sun:onInit(function(config)
 
     sun:log("info", string.format(
         "Today: sunrise=%s, sunset=%s, day=%dmin, moon=%s (%.0f%%)",
-        state.sunriseTime, state.sunsetTime, state.dayLength,
+        state.sunriseTime, state.sunsetTime, math.floor(state.dayLength),
         state.moonPhaseName, state.moonIllumination
     ))
 
@@ -523,14 +536,15 @@ function sun:isElevationAbove(minElevation)
     return state.elevation >= minElevation
 end
 
+-- nil in polar day/night (no sunrise or sunset)
 function sun:getMinutesToSunrise()
-    local nowMins = currentMinutes()
-    return math.floor(state.sunrise - nowMins)
+    if not state.sunrise then return nil end
+    return math.floor(state.sunrise - currentMinutes())
 end
 
 function sun:getMinutesToSunset()
-    local nowMins = currentMinutes()
-    return math.floor(state.sunset - nowMins)
+    if not state.sunset then return nil end
+    return math.floor(state.sunset - currentMinutes())
 end
 
 function sun:refresh()

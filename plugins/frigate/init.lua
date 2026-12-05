@@ -42,7 +42,7 @@
 
 local frigate = Plugin:new("frigate", {
     name = "Frigate NVR",
-    version = "2.1.0",
+    version = "2.1.1",
     description = "Frigate NVR integration with object detection events"
 })
 
@@ -357,7 +357,9 @@ frigate:onInit(function(config)
                         if eventId then
                             local camera = event.camera or "unknown"
                             local label = event.label or "unknown"
-                            local score = event.top_score or 0
+                            -- Frigate 0.13+ keeps the score in event.data
+                            local d = type(event.data) == "table" and event.data or {}
+                            local score = event.top_score or d.top_score or d.score or 0
                             local zones = event.zones or {}
                             if processDetection(eventId, camera, label, score, zones,
                                 event.start_time, event.end_time) then
@@ -396,7 +398,7 @@ frigate:onInit(function(config)
             if not payload or payload == "" then return end
 
             local ok, event = pcall(function()
-                return frigate:jsonDecode(payload)
+                return frigate:decodeJson(payload)
             end)
             if not ok or type(event) ~= "table" then return end
 
@@ -419,7 +421,7 @@ frigate:onInit(function(config)
 
         -- Subscribe to per-camera person count
         frigate:mqttSubscribe(topicPrefix .. "/+/person", function(topic, payload)
-            local camera = topic:match(topicPrefix .. "/([^/]+)/person")
+            local camera = topic:match("^" .. topicPrefix:gsub("%p", "%%%0") .. "/([^/]+)/person$")
             if camera and shouldTrackCamera(camera) then
                 local count = tonumber(payload) or 0
                 if count > 0 then
@@ -509,6 +511,8 @@ end
 
 --- Enable or disable detection on all tracked cameras
 function frigate:setDetection(enabled)
+    -- HomeKit and Grenton send 0/1
+    enabled = enabled ~= 0 and enabled ~= "0" and enabled ~= false and enabled ~= nil
     state.detectionEnabled = enabled
     for name, _ in pairs(state.cameras) do
         frigate:setCameraDetection(name, enabled)

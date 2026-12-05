@@ -316,3 +316,4 @@ end)
 - Pozycja słońca aktualizowana co 10 minut
 - Wschód/zachód obliczany dla oficjalnego zenitu (90.833°) uwzględniającego refrakcję atmosferyczną
 - Strefa czasowa musi być ustawiona ręcznie (nie wykrywa DST automatycznie)
+- Dzień i noc polarna: brak wschodu i zachodu, więc `sun:rise` i `sun:set` nie przychodzą, czasy to `"--:--"`, a `getMinutesToSunrise()` / `getMinutesToSunset()` zwracają `nil`; `getDayLength()` to 1440 (dzień polarny) albo 0 (noc polarna, wtedy bez `sun:noon`)
