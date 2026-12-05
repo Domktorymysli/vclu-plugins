@@ -19,7 +19,7 @@ If Home Assistant is on the same broker, it sees boneIO directly. Exposing the s
 
 Plugins → boneIO → Configure has two choices:
 
-- **The ones chosen in the list.** The wizard lists every entity with a suggestion: a light as a light, a Modbus temperature as a temperature, a button and a diagnostic (CPU, disk) not exposed. Change what you want, bind an output to a Grenton output if you want, and save the module the wizard writes.
+- **The ones chosen in the list.** The wizard lists every entity with a suggestion: a light as a light, a Modbus temperature as a temperature, a button as its clicks, a diagnostic (CPU, disk) not exposed. Change what you want, bind an output to a Grenton output if you want, and save the module the wizard writes.
 - **Everything boneIO announces.** The module is one loop over `boneio:entities()`. An entity added later in boneIO appears in vclu after a reload, without the wizard.
 
 ## By hand
@@ -31,18 +31,21 @@ local black = boneio:device("blk8c7df0")              -- boneio/<serial>
 local lamp = black:entity("salon_sufit")                -- the id from boneIO
 expose(lamp, "light", { path = "boneio.salon", name = "Salon", area = "Salon" })
 
-black:entity("przycisk_salon"):onEvent(function(kind, duration)  -- single, double, long ...
+local button = black:entity("przycisk_salon")
+button:onEvent(function(kind, duration)                  -- single, double, long ...
     if kind == "double" then lamp:toggle() end
 end)
+expose(button, "click", { path = "boneio.przycisk_salon", name = "Przycisk salon" })  -- to Home Assistant and Apple Home
 
 for _, e in ipairs(boneio:entities()) do                -- or everything
     if e.type then
-        expose(e.object, e.type, { path = e.path, name = e.name, area = e.area, readonly = e.readonly, state_class = e.state_class })
+        expose(e.object, e.type, { path = e.path, name = e.name, area = e.area, readonly = e.readonly,
+            state_class = e.state_class, kinds = e.kinds })
     end
 end
 ```
 
-`boneio:entities(serial)` gives `{ serial, id, kind, type, path, name, area, readonly, unit, state_class, object }` for each entity. `kind` is the Home Assistant type boneIO announced, and `type` is what vclu exposes it as, or `nil` for a button, a diagnostic or a text.
+`boneio:entities(serial)` gives `{ serial, id, kind, type, path, name, area, readonly, unit, state_class, kinds, object }` for each entity. `kind` is the Home Assistant type boneIO announced, and `type` is what vclu exposes it as (`click` for a button, with the presses it sends in `kinds`), or `nil` for a diagnostic or a text.
 
 | boneIO | Object |
 |---|---|
@@ -52,7 +55,7 @@ end
 | binary input, read-only Modbus switch | `getValue()` 1/0 |
 | sensor, Modbus value | `getValue()` number; a meter's power, energy, voltage and current go as those types, with the unit boneIO announced (`getMeta().unit`) |
 | setting (output duration, recuperator speed) | `getValue()`, `setValue(v)` |
-| button | `onEvent(fn(kind, duration))`, or `onEvent("OnClick" \| "OnDoubleClick" \| "OnLongPress", fn)`; `kinds` in `entities()` lists what it sends |
+| button | `onEvent(fn(kind, duration))`, or `onEvent("OnClick" \| "OnDoubleClick" \| "OnLongPress", fn)`; exposed as `click`, an event in Home Assistant and a programmable switch in Apple Home |
 
 Every object has `onChange(fn(value, old))`, which returns a function that unsubscribes, and `isOnline()`, which is false while vclu has no broker and otherwise follows the controller's last will and, for a Modbus device, its own availability.
 

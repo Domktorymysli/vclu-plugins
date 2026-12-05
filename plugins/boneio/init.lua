@@ -17,7 +17,7 @@
 
         -- or everything the wizard would expose
         for _, e in ipairs(boneio:entities()) do
-            if e.type then expose(e.object, e.type, { path = e.path, name = e.name, area = e.area, readonly = e.readonly }) end
+            if e.type then expose(e.object, e.type, { path = e.path, name = e.name, area = e.area, readonly = e.readonly, kinds = e.kinds }) end
         end
 ]]
 
@@ -421,7 +421,19 @@ local METERS = {
 -- the state class a meter type gets by itself
 local METER_STATE_CLASS = { power = "measurement", energy = "total_increasing", voltage = "measurement", current = "measurement" }
 
--- What vclu exposes an entity as, nil for one it does not (a button, a diagnostic, a text)
+-- A button's kinds vclu's click type takes (single, double, long), for expose's kinds
+local CLICK_KINDS = { single = true, double = true, long = true }
+local function clickKinds(cfg)
+    if cfg.component ~= "event" or type(cfg.event_types) ~= "table" then return nil end
+    local kinds = {}
+    for _, k in ipairs(cfg.event_types) do
+        if CLICK_KINDS[k] then kinds[#kinds + 1] = k end
+    end
+    if #kinds == 0 then return nil end
+    return kinds
+end
+
+-- What vclu exposes an entity as, nil for one it does not (a diagnostic, a text)
 local function exposeTypeOf(cfg)
     if cfg.entity_category == "diagnostic" or cfg.entity_category == "config" then return nil end
     local c = cfg.component
@@ -434,6 +446,7 @@ local function exposeTypeOf(cfg)
     if c == "binary_sensor" then return "binary_sensor" end
     if c == "climate" then return "climate" end
     if c == "number" then return "number" end
+    if c == "event" and clickKinds(cfg) then return "click" end
     if c == "sensor" then
         local dc = cfg.device_class
         if dc == "temperature" or dc == "humidity" or dc == "illuminance" then return dc end
@@ -442,18 +455,6 @@ local function exposeTypeOf(cfg)
         if cfg.unit_of_measurement or cfg.state_class then return "number" end
     end
     return nil
-end
-
--- A button's kinds vclu's click type takes (single, double, long), for expose's kinds
-local CLICK_KINDS = { single = true, double = true, long = true }
-local function clickKinds(cfg)
-    if cfg.component ~= "event" or type(cfg.event_types) ~= "table" then return nil end
-    local kinds = {}
-    for _, k in ipairs(cfg.event_types) do
-        if CLICK_KINDS[k] then kinds[#kinds + 1] = k end
-    end
-    if #kinds == 0 then return nil end
-    return kinds
 end
 
 local function describe(key)
@@ -497,7 +498,7 @@ local function sortedKeys(serial)
 end
 
 --- Everything the controllers announced: { serial, id, kind, type, path, name, area, readonly, unit, object }.
--- type is what vclu exposes it as, nil for a button, a diagnostic or a text.
+-- type is what vclu exposes it as, nil for a diagnostic or a text; kinds a button's clicks.
 -- @param serial string|nil Only one controller
 function plugin:entities(serial)
     local list = {}
@@ -723,7 +724,7 @@ local ALL = [[
 for _, e in ipairs(boneio:entities()) do
     if e.type then
         expose(e.object, e.type, { path = e.path, name = e.name, area = e.area, readonly = e.readonly,
-            state_class = e.state_class })
+            state_class = e.state_class, kinds = e.kinds })
     end
 end
 ]]
@@ -741,7 +742,7 @@ local EXPOSABLE = {
     number = { number = true },
     sensor = { number = true, temperature = true, humidity = true, illuminance = true,
         power = true, energy = true, voltage = true, current = true },
-    event = {},
+    event = { click = true },
 }
 local ON_OFF = { light = true, switch = true, valve = true }
 local READ_ONLY = { binary_sensor = true, temperature = true, humidity = true, illuminance = true }
@@ -779,10 +780,10 @@ plugin:moduleCode(function(cfg, rows)
             end
             local d = devVar[serial]
             local name = tostring(r.name or entity):gsub("%s+", " ")
-            if r.kind == "event" then
-                local clicks = clickKinds(catalog[serial .. "/" .. entity] or {})
+            local kindsOf = clickKinds(catalog[serial .. "/" .. entity] or {})
+            if r.kind == "event" and not (r.expose == "click" and kindsOf) then
                 out[#out + 1] = string.format("-- %s: %s:entity(%s):onEvent(function(kind, duration) end)%s",
-                    name, d, q(entity), clicks and ("  -- " .. table.concat(clicks, ", ")) or "")
+                    name, d, q(entity), kindsOf and ("  -- " .. table.concat(kindsOf, ", ")) or "")
             else
                 local as = r.expose
                 local binds = ON_OFF[r.kind] and r.bind and r.bind ~= ""
@@ -803,6 +804,11 @@ plugin:moduleCode(function(cfg, rows)
                     if READ_ONLY[as] or (as == "number" and r.kind == "sensor") then extra = ", readonly = true" end
                     local sc = METERS[as] and cfgOf.state_class ~= METER_STATE_CLASS[as] and cfgOf.state_class
                     if sc then extra = extra .. ", state_class = " .. q(sc) end
+                    if as == "click" then
+                        local ks = {}
+                        for _, k in ipairs(kindsOf) do ks[#ks + 1] = q(k) end
+                        extra = extra .. ", kinds = { " .. table.concat(ks, ", ") .. " }"
+                    end
                     out[#out + 1] = string.format("expose(%s, %q, { path = %s, name = %s%s%s })",
                         v, as, q("boneio." .. id), q(r.name), area, extra)
                 end

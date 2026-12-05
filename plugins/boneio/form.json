@@ -144,6 +144,7 @@
           "energy",
           "voltage",
           "current",
+          "click",
           "number",
           "none"
         ],
@@ -204,6 +205,10 @@
           "current": {
             "pl": "Prąd",
             "en": "Current"
+          },
+          "click": {
+            "pl": "Kliknięcia",
+            "en": "Clicks"
           }
         },
         "label": {

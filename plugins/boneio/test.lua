@@ -65,8 +65,8 @@ check("nor does its removal remove one", #plugin:entities() == 75)
 check("a Modbus switch without a command is read-only", byId["125_thessla_wintersummermodestatus"].type == "binary_sensor")
 check("a sensor that is not a number is not exposed", byId["podlewanie_rano_next_fire"] == nil
     or byId["podlewanie_rano_next_fire"].type == nil)
-check("buttons and diagnostics are not exposed", byId.przycisk_salon.type == nil and byId.cpu_usage.type == nil
-    and byId.security_alert.type == nil)
+check("a button is a click, diagnostics are not exposed", byId.przycisk_salon.type == "click"
+    and byId.cpu_usage.type == nil and byId.security_alert.type == nil and byId.security_event.type == nil)
 check("names, rooms, paths", byId.salon_sufit.name == "Salon sufit" and byId.salon_sufit.area == "Salon"
     and byId.salon_sufit.path == "boneio.blk5100a1_salon_sufit")
 check("a Modbus entity is named with its device", byId["125_sht30_temperature"].name:find("SHT30", 1, true) ~= nil
@@ -219,7 +219,7 @@ local rowById = {}
 for _, r in ipairs(rows or {}) do rowById[r.entity] = r end
 check("every kind the wizard knows, without the update entity", rows and #rows == 74 and rowById.firmware == nil)
 check("lights first", rows[1].kind == "light")
-check("a suggestion per row", rowById.salon_sufit.expose == "light" and rowById.przycisk_salon.expose == "none"
+check("a suggestion per row", rowById.salon_sufit.expose == "light" and rowById.przycisk_salon.expose == "click"
     and rowById.cpu_usage.expose == "none")
 
 plugin._cleanup()
@@ -255,7 +255,12 @@ end
 local everything = run(plugin._moduleCode({ mode = "all" }, {}))
 check("mode all: the loop exposes every entity that has a type", everything and #everything == types.light + types.switch
     + types.cover + types.climate + types.binary_sensor + types.number + (types.temperature or 0) + (types.humidity or 0)
-    + types.power + types.energy + types.voltage + types.current)
+    + types.power + types.energy + types.voltage + types.current + types.click)
+check("mode all: a button with its kinds", (function()
+    for _, x in ipairs(everything or {}) do
+        if x.kind == "click" then return table.concat(x.opts.kinds or {}, ",") == "single,double,long" end
+    end
+end)())
 
 local mrows = {
     { id = "blk5100a1_salon_sufit", serial = S, kind = "light", entity = "salon_sufit", name = 'Salon "sufit"\n]]',
@@ -280,7 +285,14 @@ check("the state class in the module", code:find('expose(black1:entity("net"), "
 check("power in VA is a comment, not an expose that fails", code:find("-- VA: VA is not a unit of power", 1, true) ~= nil
     and code:find('"125_sdm630_totalpowerva"', 1, true) == nil)
 check("one device per serial", select(2, code:gsub("boneio:device", "")) == 1)
-check("a button is a hint, not code, with the kinds it sends", code:find('%-%- Przycisk: black1:entity%("przycisk_salon"%)[^\n]*%-%- single, double, long\n') ~= nil)
+check("a button not exposed is a hint, not code, with the kinds it sends", code:find('%-%- Przycisk: black1:entity%("przycisk_salon"%)[^\n]*%-%- single, double, long\n') ~= nil)
+local clickCode = plugin._moduleCode({ mode = "each" }, {
+    { id = "k", serial = S, kind = "event", entity = "przycisk_kuchnia", name = "Kuchnia", expose = "click" },
+    { id = "s", serial = S, kind = "event", entity = "security_event", name = "S", expose = "click" },
+})
+check("a button exposed as a click, with its kinds", clickCode:find('expose(black1:entity("przycisk_kuchnia"), "click", '
+    .. '{ path = "boneio.k", name = "Kuchnia", kinds = { "single", "double", "long" } })', 1, true) ~= nil)
+check("an event without clicks stays a hint", clickCode:find('-- S: black1:entity("security_event")', 1, true) ~= nil)
 check("a bind comes after every expose", code:find("bind%(salon_sufit") > code:find('expose%(black1:entity%("125_sht30_temperature"%)'))
 check("a serial that is not one is left out", code:find("os.exit", 1, true) == nil)
 check("no local per entity, only for one that binds", select(2, code:gsub("\nlocal [%w_]+ =", "")) == 2
