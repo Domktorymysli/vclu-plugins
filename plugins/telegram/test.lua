@@ -221,33 +221,81 @@ end
 check("every request asks for a redacted log", allRedacted)
 
 --------------------------------------------------------------------------------
--- Bugs found, kept out of the run
+-- Bugs found and fixed in 1.4.1
 --------------------------------------------------------------------------------
 
--- The runtime turns a non-2xx answer into resp.err = "HTTP <status>", and apiRequest
--- (init.lua:55) checks resp.err before json: Telegram's description is lost.
--- api.fail.sendMessage = { status = 400, json = { ok = false, error_code = 400, description = "Bad Request: chat not found" } }
--- tg:send("x", nil, function(_, e) failErr = e end)
--- check("HTTP 400 gives Telegram's description", failErr == "Bad Request: chat not found")
--- api.fail.sendMessage = nil
+-- The runtime turns a non-2xx answer into resp.err = "HTTP <status>"; with parseJson
+-- "always" the JSON is still there, and Telegram's description wins.
+api.fail.sendMessage = { status = 400, json = { ok = false, error_code = 400, description = "Bad Request: chat not found" } }
+tg:send("x", nil, function(_, e) failErr = e end)
+check("HTTP 400 gives Telegram's description", failErr == "Bad Request: chat not found")
+api.fail.sendMessage = nil
+tg:send("x")
+check("a success clears the last error", tg:getLastError() == nil)
 
--- A command addressed to the bot in a group, /cmd@bot args (init.lua:104), loses its args.
--- env.clearEmits()
--- api.updates = { message(200, -1001234567890, "/swiatlo@madry_dom_bot salon on", { chat = { id = -1001234567890, type = "group" } }) }
--- env.tick("updates")
--- local gc = env.emitsOf("telegram:command")[1]
--- check("/cmd@bot keeps its args", gc and gc.data.command == "/swiatlo" and gc.data.args == "salon on")
+-- A network error carrying the URL does not carry the token on
+env.clearEmits()
+api.fail.sendMessage = { err = 'Post "https://api.telegram.org/bot' .. TOKEN .. '/sendMessage": EOF' }
+tg:send("x", nil, function(_, e) failErr = e end)
+check("the token is cut out of a network error", not failErr:find(TOKEN, 1, true)
+    and failErr == 'Post "https://api.telegram.org/bot<token>/sendMessage": EOF'
+    and not env.emitsOf("telegram:error")[1].data.error:find(TOKEN, 1, true))
+api.fail.sendMessage = nil
 
--- A lone "/" (init.lua:108, command is nil) throws in processUpdate: the message is dropped.
--- env.clearEmits()
--- api.updates = { message(201, 111222333, "/") }
--- env.tick("updates")
--- check("a lone slash is still a message", #env.emitsOf("telegram:message") == 1)
+-- 429: a send waits retry_after once, then goes through
+env.clearEmits()
+api.fail.sendMessage = { status = 429, json = { ok = false, error_code = 429,
+    description = "Too Many Requests: retry after 3", parameters = { retry_after = 3 } } }
+local rlRes, rlErr, rlCalls = nil, nil, 0
+tg:send("za szybko", nil, function(r, e) rlCalls = rlCalls + 1; rlRes, rlErr = r, e end)
+local timer = env.timers[next(env.timers)]
+check("429: no error yet, a retry after retry_after", rlCalls == 0 and env.pendingTimers() == 1
+    and timer.ms == 3000 and #env.emitsOf("telegram:error") == 0)
+api.fail.sendMessage = nil
+env.runTimers()
+check("429: the retry sends it", rlCalls == 1 and rlRes and rlErr == nil and last().form.text == "za szybko"
+    and #env.emitsOf("telegram:sent") == 1)
 
--- alert() puts title and message into HTML as they are (init.lua:291): "<" or "&" in
--- a message makes Telegram refuse it with 400 "can't parse entities".
--- tg:alert("Czujnik", "CO2 < 800 & okno")
--- check("alert escapes the text", last().form.text == "<b>Czujnik</b>\nCO2 &lt; 800 &amp; okno")
+api.fail.sendMessage = { status = 429, json = { ok = false, error_code = 429,
+    description = "Too Many Requests: retry after 3", parameters = { retry_after = 3 } } }
+rlCalls = 0
+tg:send("dalej za szybko", nil, function(_, e) rlCalls = rlCalls + 1; rlErr = e end)
+env.runTimers()
+check("429 twice: one retry, then the error", rlCalls == 1 and rlErr == "Too Many Requests: retry after 3"
+    and env.pendingTimers() == 0 and env.emitsOf("telegram:error")[1].data.retryAfter == 3)
+
+api.fail.sendMessage = { status = 429, json = { ok = false, error_code = 429,
+    description = "Too Many Requests: retry after 3600", parameters = { retry_after = 3600 } } }
+tg:send("ban", nil, function(_, e) rlErr = e end)
+check("429 with a long ban: an error, no waiting", rlErr == "Too Many Requests: retry after 3600"
+    and env.pendingTimers() == 0)
+api.fail.sendMessage = nil
+
+-- A command addressed to the bot in a group, /cmd@bot args, keeps its args
+env.clearEmits()
+api.updates = {
+    message(200, -1001234567890, "/swiatlo@madry_dom_bot salon on", { chat = { id = -1001234567890, type = "group" } }),
+    message(201, -1001234567890, "/start@Madry_Dom_Bot", { chat = { id = -1001234567890, type = "group" } }),
+    message(202, -1001234567890, "/start@inny_bot", { chat = { id = -1001234567890, type = "group" } }),
+}
+env.tick("updates")
+local gc = env.emitsOf("telegram:command")
+check("/cmd@bot keeps its args", gc[1] and gc[1].data.command == "/swiatlo" and gc[1].data.args == "salon on")
+check("/cmd@Bot without args", gc[2] and gc[2].data.command == "/start" and gc[2].data.args == nil)
+check("/cmd@other_bot is not ours: a message only", #gc == 2 and #env.emitsOf("telegram:message") == 3)
+
+-- A lone "/" is a message, not a command
+env.clearEmits()
+api.updates = { message(203, 111222333, "/") }
+env.tick("updates")
+check("a lone slash is still a message", #env.emitsOf("telegram:message") == 1
+    and #env.emitsOf("telegram:command") == 0)
+
+-- alert() escapes title and message; send() still takes HTML as it is
+tg:alert("Czujnik", "CO2 < 800 & okno")
+check("alert escapes the text", last().form.text == "<b>Czujnik</b>\nCO2 &lt; 800 &amp; okno")
+tg:warning("a > b")
+check("warning escapes too", last().form.text == "<b>Warning</b>\na &gt; b")
 
 --------------------------------------------------------------------------------
 -- Cleanup, restart, other configs
@@ -287,5 +335,15 @@ local tg5 = dofile(here .. "/init.lua")
 tg5.config = { botToken = TOKEN, enablePolling = false }
 tg5._init(tg5.config)
 check("polling off: send only", tg5:isReady() and env5.pollers.updates == nil)
+tg5.config.chatId = "1"
+tg5:send("bez formatu")
+check("no defaultParseMode in config: HTML", env5.http[#env5.http].form.parse_mode == "HTML")
+
+local env6 = harness.install({ http = function() return { status = 200, json = { ok = true, result = { username = "b" } } } end })
+local tg6 = dofile(here .. "/init.lua")
+tg6.config = { botToken = TOKEN, chatId = "1", defaultParseMode = "MarkdownV2", enablePolling = false }
+tg6._init(tg6.config)
+tg6:send("*x*")
+check("defaultParseMode from config", env6.http[#env6.http].form.parse_mode == "MarkdownV2")
 
 os.exit(harness.report())
