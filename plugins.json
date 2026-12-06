@@ -5,7 +5,7 @@
   "description": "Oficjalne pluginy dla Virtual CLU",
   "author": "Domktorymysli",
   "url": "https://github.com/Domktorymysli/vclu-plugins",
-  "updated": "2026-12-06T09:53:55Z",
+  "updated": "2026-12-06T15:31:16Z",
   "plugins": [
     {
       "id": "weather",
@@ -355,7 +355,7 @@
     {
       "id": "boneio",
       "name": "boneIO",
-      "version": "0.3.0",
+      "version": "0.3.1",
       "description": "Sterowniki boneIO Black przez MQTT: wszystko, co ogłaszają (wyjścia, rolety, wejścia i przyciski, czujniki, Modbus, termostaty), z kreatorem",
       "author": "vCLU",
       "path": "plugins/boneio",
@@ -369,12 +369,12 @@
       "requires": {
         "vclu": ">=1.14.0"
       },
-      "tag": "boneio-v0.3.0",
+      "tag": "boneio-v0.3.1",
       "sha256": {
-        "plugin.json": "eb8fe266099219fe1a9810a0c00bf3ab4ccd2d5201c6f90df0d70c553d1b5623",
-        "init.lua": "5b2f132e63e22a7e89966209b578b18c88a9e9274d8ca2060baba34079b8c4f2",
-        "form.json": "e57aa51b7054c0032a5fd38aed21145f720ad4e16b24b5d8c2163f61718f040b",
-        "README.md": "3d8aa40ae352770c43ba1b0839e66d8e8cf5f513e82abfe3fdac3cf30fe282b8"
+        "plugin.json": "1efd5dc830a7bcbc65fa9bae85ab32a1fdcc6a18e0c3185c87265e9317bc0ae0",
+        "init.lua": "996722b11f85bd0bda11df985b4f87c735b2188bc737c6f4ea0fb61bd1eb7e65",
+        "form.json": "65574b9ed89cad6298da1055b52db71dd87715a389b5a16af7dc5738174e526e",
+        "README.md": "56ad927c37bf60f2c85881721919a8c555f0b27575cce5f8c0cf04f6abb63d44"
       }
     }
   ]
