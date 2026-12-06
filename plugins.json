@@ -5,7 +5,7 @@
   "description": "Oficjalne pluginy dla Virtual CLU",
   "author": "Domktorymysli",
   "url": "https://github.com/Domktorymysli/vclu-plugins",
-  "updated": "2026-11-30T22:05:25Z",
+  "updated": "2026-12-06T09:53:55Z",
   "plugins": [
     {
       "id": "weather",
@@ -368,6 +368,13 @@
       ],
       "requires": {
         "vclu": ">=1.14.0"
+      },
+      "tag": "boneio-v0.3.0",
+      "sha256": {
+        "plugin.json": "eb8fe266099219fe1a9810a0c00bf3ab4ccd2d5201c6f90df0d70c553d1b5623",
+        "init.lua": "5b2f132e63e22a7e89966209b578b18c88a9e9274d8ca2060baba34079b8c4f2",
+        "form.json": "e57aa51b7054c0032a5fd38aed21145f720ad4e16b24b5d8c2163f61718f040b",
+        "README.md": "3d8aa40ae352770c43ba1b0839e66d8e8cf5f513e82abfe3fdac3cf30fe282b8"
       }
     }
   ]
