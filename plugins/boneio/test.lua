@@ -253,9 +253,12 @@ local function run(code, dout)
 end
 
 local everything = run(plugin._moduleCode({ mode = "all" }, {}))
-check("mode all: the loop exposes every entity that has a type", everything and #everything == types.light + types.switch
+check("mode all: one expose per entity that has a type", everything and #everything == types.light + types.switch
     + types.cover + types.climate + types.binary_sensor + types.number + (types.temperature or 0) + (types.humidity or 0)
     + types.power + types.energy + types.voltage + types.current + types.click)
+local allCode = plugin._moduleCode({ mode = "all" }, {})
+check("mode all: written out, no loop", not allCode:find("entities()", 1, true)
+    and allCode:find('expose(black1:entity("salon_sufit"), "light"', 1, true) ~= nil)
 check("mode all: a button with its kinds", (function()
     for _, x in ipairs(everything or {}) do
         if x.kind == "click" then return table.concat(x.opts.kinds or {}, ",") == "single,double,long" end

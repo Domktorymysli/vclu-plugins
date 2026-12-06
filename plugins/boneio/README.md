@@ -20,7 +20,7 @@ If Home Assistant is on the same broker, it sees boneIO directly. Exposing the s
 Plugins → boneIO → Configure has two choices:
 
 - **The ones chosen in the list.** The wizard lists every entity with a suggestion: a light as a light, a Modbus temperature as a temperature, a button as its clicks, a diagnostic (CPU, disk) not exposed. Change what you want, bind an output to a Grenton output if you want, and save the module the wizard writes.
-- **Everything boneIO announces.** The module is one loop over `boneio:entities()`. An entity added later in boneIO appears in vclu after a reload, without the wizard.
+- **Everything boneIO announces.** The module exposes each entity on its own line, as the wizard suggests; comment out what you don't want. For an entity added later in boneIO, run the wizard again: it shows the diff.
 
 ## By hand
 
