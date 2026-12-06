@@ -1,43 +1,43 @@
 # boneIO
 
-Everything a boneIO Black controller (32x10A, Cover, Cover Mix, 24x16A) announces, in vclu: outputs and output groups, covers, inputs and buttons, sensors, Modbus devices attached to it (meters, recuperators, sensors), thermostats, schedules, virtual switches. It goes over MQTT. Nothing is installed on the controller and its firmware stays as it is.
+Wszystko, co ogłasza sterownik boneIO Black (32x10A, Cover, Cover Mix, 24x16A), w vclu: wyjścia i grupy wyjść, rolety, wejścia i przyciski, czujniki, podłączone do niego urządzenia Modbus (liczniki, rekuperatory, czujniki), termostaty, harmonogramy, wirtualne przełączniki. Wszystko idzie przez MQTT. Na sterowniku nic się nie instaluje, a jego firmware zostaje bez zmian.
 
-## Before you start
+## Zanim zaczniesz
 
-The plugin needs vclu 1.14 or newer.
+Plugin wymaga vclu 1.14 lub nowszego.
 
-vclu's MQTT client (Integrations → MQTT → Client) has to reach the broker the controller publishes to. There are two ways:
+Klient MQTT w vclu (Integracje → MQTT → Klient) musi łączyć się z brokerem, do którego publikuje sterownik. Są dwie możliwości:
 
-- **boneIO's own broker.** The controller has a Mosquitto on port 1883. Point vclu's client at the controller's address and log in with the `mqtt` account; boneIO shows its password in Settings → MQTT.
-- **A shared broker** (Mosquitto, or vclu's own). Point boneIO at it in Settings → MQTT → External broker.
+- **Broker boneIO.** Sterownik ma własnego Mosquitto na porcie 1883. Ustaw w kliencie vclu adres sterownika i zaloguj się kontem `mqtt`; hasło boneIO pokazuje w Ustawienia → MQTT.
+- **Wspólny broker** (Mosquitto albo wbudowany w vclu). Ustaw go w boneIO w Ustawienia → MQTT → Zewnętrzny broker.
 
-Leave the client's topic prefix empty, because boneIO publishes under `boneio/<serial>` and that cannot be changed. Keep **HA Discovery** on in boneIO (it is on by default, prefix `homeassistant`). The plugin learns the entities from those announcements and keeps them, so after a restart the objects are there before the broker sends anything. MQTT cannot narrow the announcements to boneIO, so the plugin reads those of every device on the broker (vclu warns about it at install). It keeps only the ones whose state topic is under `boneio/<serial>/` and stores nothing else.
+Prefiks tematów w kliencie zostaw pusty, bo boneIO publikuje pod `boneio/<serial>` i tego nie da się zmienić. W boneIO zostaw włączone **HA Discovery** (domyślnie włączone, prefiks `homeassistant`). Plugin poznaje encje z tych ogłoszeń i je zapamiętuje, więc po restarcie obiekty są dostępne, zanim broker cokolwiek wyśle. MQTT nie pozwala zawęzić ogłoszeń do samego boneIO, więc plugin czyta ogłoszenia wszystkich urządzeń na brokerze (vclu ostrzega o tym przy instalacji). Zostawia tylko te, których temat stanu jest pod `boneio/<serial>/`, i niczego innego nie zapisuje.
 
-If Home Assistant is on the same broker, it sees boneIO directly. Exposing the same entities from vclu to Home Assistant as well shows each one twice there.
+Jeśli Home Assistant jest na tym samym brokerze, widzi boneIO bezpośrednio. Wystawienie tych samych encji z vclu do Home Assistanta sprawi, że każda pokaże się tam dwa razy.
 
-## Wizard
+## Kreator
 
-Plugins → boneIO → Configure has two choices:
+Pluginy → boneIO → Konfiguruj daje dwie możliwości:
 
-- **The ones chosen in the list.** The wizard lists every entity with a suggestion: a light as a light, a Modbus temperature as a temperature, a button as its clicks, a diagnostic (CPU, disk) not exposed. Change what you want, bind an output to a Grenton output if you want, and save the module the wizard writes.
-- **Everything boneIO announces.** The module exposes each entity on its own line, as the wizard suggests; comment out what you don't want. For an entity added later in boneIO, run the wizard again: it shows the diff.
+- **Wybrane z listy.** Kreator pokazuje każdą encję z propozycją: światło jako światło, temperatura z Modbusa jako temperatura, przycisk jako kliknięcia, diagnostyka (CPU, dysk) niewystawiona. Zmień, co chcesz, jeśli chcesz, powiąż wyjście z wyjściem Grentona, i zapisz moduł, który wygeneruje kreator.
+- **Wszystko, co boneIO ogłasza.** Moduł wystawia każdą encję w osobnej linii, tak jak proponuje kreator; zakomentuj to, czego nie chcesz. Gdy w boneIO pojawi się nowa encja, uruchom kreator jeszcze raz: pokaże różnice.
 
-## By hand
+## Ręcznie
 
 ```lua
 local boneio = Plugin.getPlugin("@vclu/boneio")
 local black = boneio:device("blk8c7df0")              -- boneio/<serial>
 
-local lamp = black:entity("salon_sufit")                -- the id from boneIO
+local lamp = black:entity("salon_sufit")                -- id z boneIO
 expose(lamp, "light", { path = "boneio.salon", name = "Salon", area = "Salon" })
 
 local button = black:entity("przycisk_salon")
 button:onEvent(function(kind, duration)                  -- single, double, long ...
     if kind == "double" then lamp:toggle() end
 end)
-expose(button, "click", { path = "boneio.przycisk_salon", name = "Przycisk salon" })  -- to Home Assistant and Apple Home
+expose(button, "click", { path = "boneio.przycisk_salon", name = "Przycisk salon" })  -- do Home Assistanta i Apple Home
 
-for _, e in ipairs(boneio:entities()) do                -- or everything
+for _, e in ipairs(boneio:entities()) do                -- albo wszystko w pętli
     if e.type then
         expose(e.object, e.type, { path = e.path, name = e.name, area = e.area, readonly = e.readonly,
             state_class = e.state_class, kinds = e.kinds })
@@ -45,24 +45,24 @@ for _, e in ipairs(boneio:entities()) do                -- or everything
 end
 ```
 
-`boneio:entities(serial)` gives `{ serial, id, kind, type, path, name, area, readonly, unit, state_class, kinds, object }` for each entity. `kind` is the Home Assistant type boneIO announced, and `type` is what vclu exposes it as (`click` for a button, with the presses it sends in `kinds`), or `nil` for a diagnostic or a text.
+`boneio:entities(serial)` zwraca dla każdej encji `{ serial, id, kind, type, path, name, area, readonly, unit, state_class, kinds, object }`. `kind` to typ Home Assistanta, który ogłosił boneIO, a `type` to typ, jako jaki vclu ją wystawia (`click` dla przycisku, z rodzajami kliknięć w `kinds`), albo `nil` dla diagnostyki lub tekstu.
 
-| boneIO | Object |
+| boneIO | Obiekt |
 |---|---|
-| output, group, schedule, virtual switch, valve | `getValue()` 1/0, `switchOn()`, `switchOff()`, `toggle()` |
-| cover | `getPosition()` 0 = closed … 100 = open, `getState()` 0 stopped / 1 up / 2 down, `setPosition(p)`, `open()`, `close()`, `stop()` |
-| thermostat | `getValue()` room temperature, `getTarget()`, `setSetpoint(t)`, `getMode()`, `setMode("heat" \| "off")`, `getAction()` |
-| binary input, read-only Modbus switch | `getValue()` 1/0 |
-| sensor, Modbus value | `getValue()` number; a meter's power, energy, voltage and current go as those types, with the unit boneIO announced (`getMeta().unit`) |
-| setting (output duration, recuperator speed) | `getValue()`, `setValue(v)` |
-| button | `onEvent(fn(kind, duration))`, or `onEvent("OnClick" \| "OnDoubleClick" \| "OnLongPress", fn)`; exposed as `click`, an event in Home Assistant and a programmable switch in Apple Home |
+| wyjście, grupa, harmonogram, wirtualny przełącznik, zawór | `getValue()` 1/0, `switchOn()`, `switchOff()`, `toggle()` |
+| roleta | `getPosition()` 0 = zamknięta … 100 = otwarta, `getState()` 0 stoi / 1 w górę / 2 w dół, `setPosition(p)`, `open()`, `close()`, `stop()` |
+| termostat | `getValue()` temperatura w pomieszczeniu, `getTarget()`, `setSetpoint(t)`, `getMode()`, `setMode("heat" \| "off")`, `getAction()` |
+| wejście binarne, przełącznik Modbus tylko do odczytu | `getValue()` 1/0 |
+| czujnik, wartość z Modbusa | `getValue()` liczba; moc, energia, napięcie i prąd z licznika idą jako te typy, z jednostką ogłoszoną przez boneIO (`getMeta().unit`) |
+| ustawienie (czas działania wyjścia, bieg rekuperatora) | `getValue()`, `setValue(v)` |
+| przycisk | `onEvent(fn(kind, duration))` albo `onEvent("OnClick" \| "OnDoubleClick" \| "OnLongPress", fn)`; wystawiany jako `click`: zdarzenie w Home Assistancie i programowalny przełącznik w Apple Home |
 
-Every object has `onChange(fn(value, old))`, which returns a function that unsubscribes, and `isOnline()`, which is false while vclu has no broker and otherwise follows the controller's last will and, for a Modbus device, its own availability.
+Każdy obiekt ma `onChange(fn(value, old))`, które zwraca funkcję do wypisania się, oraz `isOnline()`: false, gdy vclu nie ma brokera, a poza tym zgodnie z ostatnią wolą (last will) sterownika i, dla urządzenia Modbus, jego własną dostępnością.
 
-A command does not change the value on its own. The value changes when boneIO reports the new state, so a relay that did not switch does not show as switched.
+Komenda sama nie zmienia wartości. Wartość zmienia się, gdy boneIO zgłosi nowy stan, więc przekaźnik, który się nie przełączył, nie pokaże się jako przełączony.
 
-## Not yet
+## Jeszcze nie
 
-- Slats (tilt) of venetian covers.
-- Alarm panels, gates and irrigation controllers of boneIO.
-- Dimmers and the boneIO ESP line: it talks the ESPHome API by default, not MQTT.
+- Lamele (tilt) żaluzji.
+- Centrale alarmowe, bramy i sterowniki nawadniania boneIO.
+- Ściemniacze i linia boneIO ESP: domyślnie mówi przez API ESPHome, nie MQTT.
