@@ -23,7 +23,7 @@
 
 local plugin = Plugin:new("boneio", {
     name = "boneIO",
-    version = "0.3.1",
+    version = "0.3.2",
     description = "boneIO Black controllers over MQTT"
 })
 -- an older vclu may not read "requires" in plugin.json: say what is missing instead of failing later
