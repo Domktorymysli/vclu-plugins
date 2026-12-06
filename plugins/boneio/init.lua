@@ -15,7 +15,7 @@
         expose(black:entity("salon_sufit"), "light", { path = "boneio.salon_sufit", name = "Salon" })
         black:entity("przycisk_salon"):onEvent(function(kind) end)   -- single, double, long
 
-        -- or everything the wizard would expose
+        -- or everything the plugin maps, in a loop
         for _, e in ipairs(boneio:entities()) do
             if e.type then expose(e.object, e.type, { path = e.path, name = e.name, area = e.area, readonly = e.readonly, kinds = e.kinds }) end
         end
@@ -23,7 +23,7 @@
 
 local plugin = Plugin:new("boneio", {
     name = "boneIO",
-    version = "0.3.0",
+    version = "0.3.1",
     description = "boneIO Black controllers over MQTT"
 })
 -- an older vclu may not read "requires" in plugin.json: say what is missing instead of failing later
@@ -656,8 +656,8 @@ end)
 
 local ORDER = { light = 1, switch = 2, valve = 3, cover = 4, climate = 5, binary_sensor = 6, event = 7, number = 8, sensor = 9 }
 
-plugin:discover(function(_, done)
-    subscribe()
+-- every entity vclu can expose or listen to, with the suggestion for each
+local function listRows()
     local rows = {}
     for _, key in ipairs(sortedKeys()) do
         local e = describe(key)
@@ -673,16 +673,22 @@ plugin:discover(function(_, done)
             }
         end
     end
-    if #rows == 0 then
-        done(nil, "no boneIO announced itself: is vclu's MQTT client on the controller's broker, "
-            .. "with HA Discovery on in boneIO (prefix homeassistant)?")
-        return
-    end
     table.sort(rows, function(a, b)
         if a.serial ~= b.serial then return a.serial < b.serial end
         if a.kind ~= b.kind then return ORDER[a.kind] < ORDER[b.kind] end
         return a.entity < b.entity
     end)
+    return rows
+end
+
+plugin:discover(function(_, done)
+    subscribe()
+    local rows = listRows()
+    if #rows == 0 then
+        done(nil, "no boneIO announced itself: is vclu's MQTT client on the controller's broker, "
+            .. "with HA Discovery on in boneIO (prefix homeassistant)?")
+        return
+    end
     done(rows)
 end)
 
@@ -719,16 +725,6 @@ local function bind(output, path)
 end
 ]]
 
-local ALL = [[
--- Everything boneIO announces, as the plugin maps it; a new entity appears after a reload
-for _, e in ipairs(boneio:entities()) do
-    if e.type then
-        expose(e.object, e.type, { path = e.path, name = e.name, area = e.area, readonly = e.readonly,
-            state_class = e.state_class, kinds = e.kinds })
-    end
-end
-]]
-
 local function q(s) return string.format("%q", tostring(s)) end
 
 -- what each kind may be exposed as
@@ -754,8 +750,9 @@ plugin:moduleCode(function(cfg, rows)
         "",
     }
     if cfg.mode == "all" then
-        out[#out + 1] = ALL
-        return table.concat(out, "\n")
+        -- every entity on its own line: comment out what you do not want
+        rows = listRows()
+        out[#out + 1] = "-- Everything boneIO announced; a new entity: run the wizard again"
     end
     for _, r in ipairs(rows) do
         if ON_OFF[r.kind] and r.bind and r.bind ~= "" then

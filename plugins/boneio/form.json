@@ -15,8 +15,8 @@
           "en": "The ones chosen in the list"
         },
         "all": {
-          "pl": "Wszystko, co boneIO ogłasza (także nowe po przeładowaniu)",
-          "en": "Everything boneIO announces (new ones too, after a reload)"
+          "pl": "Wszystko, co boneIO ogłasza (każde w osobnej linii)",
+          "en": "Everything boneIO announces (each on its own line)"
         }
       },
       "label": {
