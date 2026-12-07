@@ -5,7 +5,7 @@
   "description": "Oficjalne pluginy dla Virtual CLU",
   "author": "Domktorymysli",
   "url": "https://github.com/Domktorymysli/vclu-plugins",
-  "updated": "2026-12-06T18:21:53Z",
+  "updated": "2026-12-07T22:05:47Z",
   "plugins": [
     {
       "id": "weather",
@@ -52,7 +52,7 @@
     {
       "id": "time-sync",
       "name": "Time Sync",
-      "version": "1.1.0",
+      "version": "1.1.1",
       "description": "Synchronizacja czasu z internetowych serwerów czasu (WorldTimeAPI)",
       "author": "vCLU Team",
       "path": "plugins/time-sync",
@@ -66,16 +66,16 @@
       "requires": {
         "vclu": ">=1.0.0"
       },
-      "tag": "time-sync-v1.1.0",
+      "tag": "time-sync-v1.1.1",
       "sha256": {
-        "plugin.json": "8ad97354821fd722ea6ea94125e1347921e54237b4db4eb17002bcc20bd70f37",
-        "init.lua": "102afd4c7e24b338024026171aa6577e162abefd364cd987143f30be3a298dc4"
+        "plugin.json": "fa075fd637be765a9fa5b9251e1d3e0f3a1cacba7c1ee14b3bf779374e1023f8",
+        "init.lua": "f7801169a8ae595d48799ddbf42251809931dc1f353d230a854695cb95d1b3d2"
       }
     },
     {
       "id": "salda-recuperator",
       "name": "Salda Recuperator",
-      "version": "2.2.0",
+      "version": "2.2.1",
       "description": "Integracja z rekuperatorem Salda - odczyt danych i sterowanie",
       "author": "vCLU Team",
       "path": "plugins/salda-recuperator",
@@ -89,16 +89,16 @@
       "requires": {
         "vclu": ">=1.0.0"
       },
-      "tag": "salda-recuperator-v2.2.0",
+      "tag": "salda-recuperator-v2.2.1",
       "sha256": {
-        "plugin.json": "f27a5cf948083c2ce453c797c493ea737a1e186b561c14890b41108e668a0413",
-        "init.lua": "72adc25cce275c428ec952b2252d77be4edefde9c4fa6ae327380eab6b6d5c25"
+        "plugin.json": "c89fbe560ba405ac238d24a169cee9e9465039a7206f323ed74a9ebcdd853b6b",
+        "init.lua": "ddd5d6c63ed2b574ed9184f80bd5929115ba1633d6c7d33842905dab0f69f0cf"
       }
     },
     {
       "id": "sun-position",
       "name": "Sun Position & Astronomy",
-      "version": "1.1.0",
+      "version": "1.1.1",
       "description": "Pozycja słońca, wschody/zachody, fazy księżyca - automatyzacja rolet",
       "author": "vCLU Team",
       "path": "plugins/sun-position",
@@ -114,16 +114,16 @@
       "requires": {
         "vclu": ">=1.0.0"
       },
-      "tag": "sun-position-v1.1.0",
+      "tag": "sun-position-v1.1.1",
       "sha256": {
-        "plugin.json": "a30a455a213de3fea787e7023f869963e2793a6e4f113933a93c9ec252f10998",
-        "init.lua": "dbca773af1766a9f76ff806531ad00c70963f46373d010c372c8c6bc88446f90"
+        "plugin.json": "046b09d6cfa83ed5d8c8afd2d3619663bb77a70769c56e53a1cff21bbdba792c",
+        "init.lua": "0fc291676366530b536c98dbc1a1ce24e41bb5d700558aadc142b74fc45b506a"
       }
     },
     {
       "id": "telegram",
       "name": "Telegram Notifications",
-      "version": "1.4.0",
+      "version": "1.4.1",
       "description": "Powiadomienia przez Telegram Bot API",
       "author": "vCLU Team",
       "path": "plugins/telegram",
@@ -136,10 +136,10 @@
       "requires": {
         "vclu": ">=1.0.0"
       },
-      "tag": "telegram-v1.4.0",
+      "tag": "telegram-v1.4.1",
       "sha256": {
-        "plugin.json": "848de23d721392d1fe718cb95ff8d1bd13bbbc3fd9711359214d9061a38d4d7d",
-        "init.lua": "e1d091f90f78ebf0174514c7c51d830ece85cca8db2b56a3933c418c88dda453"
+        "plugin.json": "d2cd4b801b91e5889e0ea9bfc938204345289cb495274ecf19824829e1b9bc39",
+        "init.lua": "e1dcf0f89ce3412c5dd6b40d2cb88a016f11cac3e6cf8d6b4253f2a90f92255c"
       }
     },
     {
@@ -218,7 +218,7 @@
     {
       "id": "frigate",
       "name": "Frigate NVR",
-      "version": "2.1.0",
+      "version": "2.1.1",
       "description": "Integracja z Frigate NVR - detekcja obiektow, statusy kamer, eventy",
       "author": "vCLU",
       "path": "plugins/frigate",
@@ -233,10 +233,10 @@
       "requires": {
         "vclu": ">=1.0.0"
       },
-      "tag": "frigate-v2.1.0",
+      "tag": "frigate-v2.1.1",
       "sha256": {
-        "plugin.json": "d285dba4eae96bf8993ac076ce79c3246c598958dd6d0e19f4008fb6ec974096",
-        "init.lua": "cb9c33263a8a83832d8860ce8462513d8102abfc81fb91cc282bbf3759bea289"
+        "plugin.json": "689e36918b8837828c657fa472f665dcdfbd0133ddd8cae009c1b677d9b117dc",
+        "init.lua": "6a75766548aa262b7fc191636e515e6609e5563e24d5e2ea2edbb47058eae0d4"
       }
     },
     {
@@ -284,7 +284,7 @@
     {
       "id": "influx-metrics",
       "name": "InfluxDB Metrics",
-      "version": "1.2.0",
+      "version": "1.2.1",
       "description": "Wysyłanie metryk do InfluxDB, Telegraf, VictoriaMetrics (line protocol)",
       "author": "vCLU Team",
       "path": "plugins/influx-metrics",
@@ -298,10 +298,10 @@
       "requires": {
         "vclu": ">=1.0.0"
       },
-      "tag": "influx-metrics-v1.2.0",
+      "tag": "influx-metrics-v1.2.1",
       "sha256": {
-        "plugin.json": "cc49727be8ddebe960d72e76598dfa7521a83c87a4a0e20cefbbb6d715964700",
-        "init.lua": "4b7477e08c13b5ac707b36d79a395d338b9e7724b221bd0147d84d3909d98e03"
+        "plugin.json": "336852402c193771ee4f21c4591ab999dab2940ded26c24ddf9771dd164b53f2",
+        "init.lua": "1a2d1960ced7f23b74d82f131a50bdd253bafa5f3ebca939d6e9d32bff4dac69"
       }
     },
     {
