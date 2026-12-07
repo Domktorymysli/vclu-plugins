@@ -54,7 +54,7 @@
 
 local salda = Plugin:new("salda-recuperator", {
     name = "Salda Recuperator",
-    version = "2.2.0",
+    version = "2.2.1",
     description = "Salda recuperator integration with expose API support"
 })
 
@@ -76,7 +76,7 @@ local state = {
     supplyFanSpeed = 0,
     extractFanSpeed = 0,
     fanSpeed = 0,
-    temperature = 0
+    temperature = nil -- setpoint, nil until first read
 }
 
 local poller = nil
@@ -89,7 +89,8 @@ local authHeader = nil
 local function parseTemp(raw)
     local num = tonumber(raw)
     if not num then return 0 end
-    return math.floor(num / 10 * 100) / 100
+    -- Round to whole tenths, then divide: 204 -> 20.4 exactly
+    return math.floor(num + 0.5) / 10
 end
 
 local function parsePercent(raw)
@@ -244,11 +245,12 @@ salda:onInit(function(config)
 
                 -- Fetch temperature setpoint
                 request("FUNC(4,1,3,0,111)", function(tempBody, tempErr)
-                    local tempSetpoint = 0
+                    -- Failed read keeps the previous setpoint
+                    local tempSetpoint = state.temperature
                     if not tempErr and tempBody then
                         local tempParts = parseDataResponse(tempBody)
                         if #tempParts >= 2 then
-                            tempSetpoint = tonumber(tempParts[2]) or 0
+                            tempSetpoint = tonumber(tempParts[2]) or tempSetpoint
                         end
                     end
 
@@ -298,8 +300,8 @@ salda:onInit(function(config)
                     })
 
                     salda:log("info", string.format(
-                        "Data: supply=%.1f°C, outside=%.1f°C, humidity=%.0f%%, fan=%d, setpoint=%d°C",
-                        data.supplyAir, data.outsideAir, data.humidity * 100, data.fanSpeed, data.temperature
+                        "Data: supply=%.1f°C, outside=%.1f°C, humidity=%.0f%%, fan=%d, setpoint=%s°C",
+                        data.supplyAir, data.outsideAir, data.humidity * 100, data.fanSpeed, tostring(data.temperature)
                     ))
 
                     -- Notify sensors/controls for expose API
@@ -442,6 +444,7 @@ end
 
 function salda:setFanSpeed(level)
     level = math.max(0, math.min(4, salda:coerceNumber(level, 1)))
+    level = math.floor(level + 0.5)
 
     salda:log("info", "Setting fan speed to level " .. level)
 

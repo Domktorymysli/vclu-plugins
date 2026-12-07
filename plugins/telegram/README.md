@@ -46,7 +46,7 @@ tg:send("Wiadomość z <b>HTML</b>")
 -- Bez dźwięku powiadomienia
 tg:sendSilent("Cicha wiadomość")
 
--- Szybkie alerty
+-- Szybkie alerty (tytuł i treść to zwykły tekst: <, > i & są escapowane)
 tg:alert("Tytuł", "Treść wiadomości")
 tg:warning("Wykryto ruch w ogrodzie!")
 tg:error("Błąd połączenia z rekuperatorem")
@@ -203,7 +203,7 @@ Dla kanału:
 - Max 30 wiadomości/sekundę do różnych chatów
 - Max 1 wiadomość/sekundę do tego samego chatu
 - Max 4096 znaków na wiadomość
-- Plugin automatycznie obsługuje błędy rate-limit
+- Przy błędzie 429 plugin czeka `retry_after` (do 60 s) i raz ponawia wysyłkę; dłuższa blokada albo drugi 429 trafia do callbacka i zdarzenia `telegram:error` (z `retryAfter`)
 
 ## Statystyki
 
