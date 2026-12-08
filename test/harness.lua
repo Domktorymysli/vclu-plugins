@@ -541,6 +541,52 @@ function M.install(opts)
         return a.fn(params)
     end
 
+    -- Dashboard widgets: plugin:widget(name, spec) as vclu 1.15 records it; env.drawWidget draws
+    -- one with a canvas that keeps every node, Draw.bind marks a bound value as { bind = key }.
+    env.widgets = {}
+    function Plugin:widget(name, spec)
+        if type(name) ~= "string" or not name:match("^[a-z][a-z0-9_]*$") then error("widget(name): [a-z][a-z0-9_]*", 2) end
+        if type(spec) ~= "table" or type(spec.draw) ~= "function" then error("widget(" .. name .. "): spec.draw is a function", 2) end
+        env.widgets[name] = spec
+        return "@vclu/" .. self.shortId .. "." .. name
+    end
+    _G.Draw = { bind = function(key, o) return { bind = key, opts = o } end }
+    local function canvas(nodes)
+        local c = { nodes = nodes }
+        for _, kind in ipairs({ "rect", "ellipse", "path", "text", "icon", "line", "circle", "image", "use" }) do
+            c[kind] = function(self, a) nodes[#nodes + 1] = { kind = kind, a = a } return self end
+        end
+        function c:group(a)
+            local g = { kind = "group", a = a, children = {} }
+            nodes[#nodes + 1] = g
+            return canvas(g.children)
+        end
+        function c:size(w, h) env.drawn.size = { w, h } return self end
+        function c:fog(v) env.drawn.fog = v return self end
+        function c:i18n(t) env.drawn.i18n = t return self end
+        return c
+    end
+    --- Draw widget name with options as the user gives them (defaults filled in from the spec);
+    -- unread: names of options given but read as nil (a home object before its first report).
+    -- Returns the top nodes, or nil and the error draw raised.
+    function env.drawWidget(name, options, unread)
+        local spec = env.widgets[name]
+        local o = {}
+        for k, v in pairs(spec.options or {}) do o[k] = v.default end
+        for k, v in pairs(options or {}) do
+            if not (spec.options or {})[k] then return nil, "no option " .. k end
+            o[k] = v
+        end
+        -- value options are passed as given here; vclu reads them first (nil before a first report)
+        local given = {}
+        for k, v in pairs(options or {}) do if v ~= nil then given[k] = true end end
+        for _, k in ipairs(unread or {}) do given[k] = true; o[k] = nil end
+        env.drawn = { nodes = {} }
+        local ok, err = pcall(spec.draw, canvas(env.drawn.nodes), o, given)
+        if not ok then return nil, tostring(err) end
+        return env.drawn.nodes, o
+    end
+
     function Plugin:onInit(cb) self._init = cb end
     function Plugin:onCleanup(cb) self._cleanup = cb end
 

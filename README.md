@@ -25,6 +25,7 @@ handle any number of them.
 | [influx-metrics](plugins/influx-metrics/) | Sends metrics to InfluxDB, Telegraf or VictoriaMetrics | factory |
 | [musiccast](plugins/musiccast/) | Yamaha MusicCast receivers and speakers through their local API | factory |
 | [pse-rce](plugins/pse-rce/) | Polish market energy price (RCE) from PSE: today and tomorrow, what PV surplus is worth under net-billing | factory |
+| [aquarium](plugins/aquarium/) | An aquarium widget for dashboards: fish, light, aeration and heater tied to the house | widget |
 | [tasmota-switch](plugins/tasmota-switch/) | Tasmota switches (Sonoff and others) over HTTP | factory ¹ |
 
 ¹ Not in `plugins.json` yet, so the panel does not list it.
