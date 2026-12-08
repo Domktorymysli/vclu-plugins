@@ -5,7 +5,7 @@
   "description": "Oficjalne pluginy dla Virtual CLU",
   "author": "Domktorymysli",
   "url": "https://github.com/Domktorymysli/vclu-plugins",
-  "updated": "2026-12-07T22:05:47Z",
+  "updated": "2026-12-08T22:53:36Z",
   "plugins": [
     {
       "id": "weather",
@@ -392,6 +392,12 @@
       "category": "dashboards",
       "requires": {
         "vclu": ">=1.15.0"
+      },
+      "tag": "aquarium-v1.0.0",
+      "sha256": {
+        "plugin.json": "b4b66c79318fc81960f01a87dfe37f8f06400d101fdf5ffd4f93b8b0d1038a0c",
+        "init.lua": "fa57dffeb4b1b80c1875c58767d1158cf459ac18277c0684e61ded1da425f48e",
+        "README.md": "cfa55fe27a6c97a5ea6286c928666454ce928070039fa10a603090e097339d87"
       }
     }
   ]
