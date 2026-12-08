@@ -1,0 +1,28 @@
+{
+  "id": "aquarium",
+  "name": "Akwarium",
+  "version": "1.0.0",
+  "description": "Akwarium na dashboard: ryby płyną szybciej w cieplejszej wodzie, światło, napowietrzanie i grzałka pokazują stan z domu",
+  "api": 2,
+  "requires": {
+    "vclu": ">=1.15.0"
+  },
+  "permissions": {},
+  "author": "vCLU",
+  "license": "MIT",
+  "files": [
+    "init.lua",
+    "README.md"
+  ],
+  "docs": [
+    {
+      "title": "README",
+      "file": "README.md"
+    }
+  ],
+  "tags": [
+    "dashboard",
+    "widget",
+    "aquarium"
+  ]
+}

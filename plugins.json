@@ -376,6 +376,23 @@
         "form.json": "65574b9ed89cad6298da1055b52db71dd87715a389b5a16af7dc5738174e526e",
         "README.md": "b083fb96e678b40f88487d7a0a43bc0d2db898f739f637dc8ff0a29e209913c6"
       }
+    },
+    {
+      "id": "aquarium",
+      "name": "Akwarium",
+      "version": "1.0.0",
+      "description": "Akwarium na dashboard: ryby, światło, napowietrzanie i grzałka połączone z domem; bez uprawnień",
+      "author": "vCLU",
+      "path": "plugins/aquarium",
+      "tags": [
+        "dashboard",
+        "widget",
+        "aquarium"
+      ],
+      "category": "dashboards",
+      "requires": {
+        "vclu": ">=1.15.0"
+      }
     }
   ]
 }
