@@ -566,9 +566,10 @@ function M.install(opts)
         function c:i18n(t) env.drawn.i18n = t return self end
         return c
     end
-    --- Draw widget name with options as the user gives them (defaults filled in from the spec).
+    --- Draw widget name with options as the user gives them (defaults filled in from the spec);
+    -- unread: names of options given but read as nil (a home object before its first report).
     -- Returns the top nodes, or nil and the error draw raised.
-    function env.drawWidget(name, options)
+    function env.drawWidget(name, options, unread)
         local spec = env.widgets[name]
         local o = {}
         for k, v in pairs(spec.options or {}) do o[k] = v.default end
@@ -576,8 +577,12 @@ function M.install(opts)
             if not (spec.options or {})[k] then return nil, "no option " .. k end
             o[k] = v
         end
+        -- value options are passed as given here; vclu reads them first (nil before a first report)
+        local given = {}
+        for k, v in pairs(options or {}) do if v ~= nil then given[k] = true end end
+        for _, k in ipairs(unread or {}) do given[k] = true; o[k] = nil end
         env.drawn = { nodes = {} }
-        local ok, err = pcall(spec.draw, canvas(env.drawn.nodes), o)
+        local ok, err = pcall(spec.draw, canvas(env.drawn.nodes), o, given)
         if not ok then return nil, tostring(err) end
         return env.drawn.nodes, o
     end

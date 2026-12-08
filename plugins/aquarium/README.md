@@ -37,18 +37,20 @@ Najprostsze akwarium to `:widget('aquarium.aquarium', 'akwa', 'Akwarium', {})`: 
 | `pump` | Napowietrzanie: bąbelki, gdy pracuje, i przycisk. Bez tej opcji bąbelki lecą cały czas | brak |
 | `heater` | Grzałka: świeci na pomarańczowo, gdy grzeje | brak |
 | `water` | Kolor wody (`#rrggbb`); góra wychodzi jaśniejsza, dno ciemniejsze | `#14505a` |
-| `fish` | Lista grup ryb: `{ color = '#3fa9f5', count = 8, size = 1 }`. Grupa z kilkoma rybami płynie ławicą, pojedyncza ryba pływa sama. Najwyżej 30 ryb w grupie i 40 razem, `size` od 0,5 do 3 | niebieska ławica i czerwona ryba |
+| `fish` | Lista grup ryb: `{ color = '#3fa9f5', count = 8, size = 1 }`. Grupa z kilkoma rybami płynie ławicą, pojedyncza ryba pływa sama. Najwyżej 30 ryb w grupie i 40 razem, `size` od 0,5 do 3. `{}` to akwarium bez ryb | niebieska ławica i czerwona ryba |
 | `plants` | Liczba roślin, 0–16 | 12 |
 | `temp_range` | Przy jakich temperaturach ryby płyną najwolniej i najszybciej | `{ 18, 30 }` |
-| `seed` | Inna liczba to inny układ roślin i ławic | 1 |
+| `seed` | Inna liczba całkowita to inny układ roślin i ławic | 1 |
 | `buttons` | `false`: bez przycisków, sam podgląd | `true` |
 
 ## Przyciski
 
-Przycisk wywołuje Twoją funkcję z `opts.actions`. Plugin dostaje obiekty z domu tylko do odczytu, więc to Twój moduł decyduje, co przycisk przełącza. Jeśli funkcji nie podasz, przycisk działa, ale pokazuje tylko podpowiedź, jak ją dodać. `buttons = false` ukrywa oba przyciski.
+Przycisk wywołuje Twoją funkcję z `opts.actions`. Plugin dostaje obiekty z domu tylko do odczytu, więc to Twój moduł decyduje, co przycisk przełącza. Jeśli funkcji nie podasz, przycisk niczego nie przełącza, tylko pokazuje podpowiedź, jak ją dodać. `buttons = false` ukrywa oba przyciski.
 
 Dostęp działa jak przy innych widgetach: `remote = 'readonly'` albo `remote = { confirm = true }` w piątym argumencie ogranicza przyciski przez chmurę i aplikacje.
 
 ## Błędy
 
-Zła opcja (np. `count = 50`) nie zatrzymuje modułu. Kafelek pokazuje błąd z nazwą opcji, a reszta dashboardu działa normalnie.
+Opcja złego typu, np. `plants = 'dużo'`, zatrzymuje moduł z numerem linii, tak jak każdy inny błąd w module. Wartość spoza zakresu, np. `count = 50`, `plants = 20` albo kolor ryby `'red'`, nie zatrzymuje modułu: kafelek pokazuje błąd z nazwą opcji, a reszta dashboardu działa.
+
+Termometr i przyciski pojawiają się także wtedy, gdy obiekt z domu nie ma jeszcze wartości, na przykład zaraz po starcie, zanim CLU ją przyśle.

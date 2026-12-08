@@ -55,6 +55,10 @@ nodes = env.drawWidget("aquarium", { temp = 25, light = 1, pump = 0, heater = tr
 local full = walk(nodes)
 check("a button for the light and the pump", #full.taps == 2 and full.taps[1] == "toggle_light" and full.taps[2] == "toggle_pump")
 check("binds temp, light, pump and heater", full.binds.temp and full.binds.light and full.binds.pump and full.binds.heater)
+nodes = env.drawWidget("aquarium", {}, { "temp", "light", "pump", "heater" })
+local unread = walk(nodes)
+check("objects not read yet still draw the thermometer and the buttons",
+    #unread.taps == 2 and unread.binds.temp and unread.binds.heater)
 nodes = env.drawWidget("aquarium", { light = 1, buttons = false })
 check("buttons = false draws none", #walk(nodes).taps == 0)
 nodes = env.drawWidget("aquarium", { pump = 1 })
@@ -73,10 +77,14 @@ for what, fish in pairs({
     ["size 5"] = { { size = 5 } },
     ["not a table"] = { "red" },
     ["colour a number"] = { { color = 5 } },
+    ["colour a name"] = { { color = "red" } },
+    ["one group without the list"] = { color = "#ffffff", count = 3 },
 }) do
     local n, e = env.drawWidget("aquarium", { fish = fish })
     check("refused: " .. what, n == nil and e:find("fish") ~= nil)
 end
+check("fish = {} is an aquarium without fish", walk((env.drawWidget("aquarium", { fish = {} }))).behave.school == nil)
+check("tokens and #rgba are colours", env.drawWidget("aquarium", { fish = { { color = "$accent" }, { color = "#fa08" } } }) ~= nil)
 check("plants 0 is allowed", env.drawWidget("aquarium", { plants = 0 }) ~= nil)
 check("plants 17 is refused", env.drawWidget("aquarium", { plants = 17 }) == nil)
 check("temp_range must rise", env.drawWidget("aquarium", { temp_range = { 30, 18 } }) == nil)
@@ -92,6 +100,7 @@ local function plantsOf(seed)
 end
 check("the same seed draws the same", plantsOf(3) == plantsOf(3))
 check("another seed draws another", plantsOf(3) ~= plantsOf(4))
+check("seeds 0, 1 and -1 differ", plantsOf(0) ~= plantsOf(1) and plantsOf(1) ~= plantsOf(-1))
 
 local water = env.drawWidget("aquarium", { water = "#803030" })[1].a.fill.stops
 check("water colour in the middle, lighter and darker around it",
@@ -106,6 +115,6 @@ check("values: temp and on/off", v.temp == 24.5 and v.light == true and v.pump =
 v = spec.values({ light = "on", pump = 2 })
 check("on is 'on' or a number other than 0", v.light == true and v.pump == true and v.temp == nil and v.heater == false)
 local msg = spec.actions.toggle_light({}, nil)
-check("an unmapped action says how to map it", type(msg) == "string" and msg:find("opts.actions") ~= nil)
+check("an unmapped action says how to map it", type(msg) == "string" and msg:find("^Podpowiedź") ~= nil and msg:find("opts.actions") ~= nil)
 
 os.exit(harness.report())

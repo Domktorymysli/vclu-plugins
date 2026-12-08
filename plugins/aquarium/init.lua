@@ -46,7 +46,7 @@ local DEFAULT_FISH = { { color = "#3fa9f5", count = 8 }, { color = "#f2545b", co
 
 -- the same layout for the same seed: a deterministic generator, not math.random
 local function rng(seed)
-    local s = math.floor(math.abs(seed or 1)) % 2147483647
+    local s = (math.floor(seed or 1) * 7919 + 12345) % 2147483647
     if s == 0 then s = 1 end
     return function(a, b)
         s = (s * 16807) % 2147483647
@@ -107,9 +107,18 @@ local function fishShape(g, color, size)
     f:ellipse{ cx = 4.6, cy = -1, rx = 1, ry = 1, fill = "#0b1a20" }
 end
 
--- the fish option checked: a list of { color, count, size }, MAX_FISH at most together
+local function isColor(c)
+    local hex = c:match("^#(%x+)$")
+    if hex then return #hex == 3 or #hex == 4 or #hex == 6 or #hex == 8 end
+    return c:match("^%$%a[%w_]*$") ~= nil or c:match("^%$%a[%w_]*/%x%x$") ~= nil
+end
+
+-- the fish option checked: a list of { color, count, size }, MAX_FISH at most together; {} is none
 local function fishList(list)
     list = list or DEFAULT_FISH
+    if next(list) ~= nil and #list == 0 then
+        error("fish is a list of groups: { { color = '#3fa9f5', count = 8 } }", 0)
+    end
     local out, total = {}, 0
     for i, f in ipairs(list) do
         local where = "fish[" .. i .. "]"
@@ -120,7 +129,9 @@ local function fishList(list)
         end
         local size = f.size or 1
         if type(size) ~= "number" or size < 0.5 or size > 3 then error(where .. ".size is a number 0.5-3", 0) end
-        if f.color ~= nil and type(f.color) ~= "string" then error(where .. ".color is a colour like '#3fa9f5'", 0) end
+        if f.color ~= nil and (type(f.color) ~= "string" or not isColor(f.color)) then
+            error(where .. ".color is a colour like '#3fa9f5', got " .. tostring(f.color), 0)
+        end
         total = total + count
         if total > MAX_FISH then error("at most " .. MAX_FISH .. " fish together", 0) end
         out[#out + 1] = { color = f.color or "#f2b544", count = count, size = size }
@@ -139,7 +150,7 @@ end
 -- a placed widget whose user did not map the action has no button; this answers a stale page
 local function unmapped(name)
     return function()
-        return "Akcja " .. name .. " nie jest podłączona: opts.actions = { " .. name .. " = function() ... end }"
+        return "Podpowiedź: akcja " .. name .. " nie jest podłączona: opts.actions = { " .. name .. " = function() ... end }"
     end
 end
 
@@ -157,14 +168,16 @@ plugin:widget("aquarium", {
         buttons = { type = "bool", default = true },
     },
 
-    draw = function(s, o)
+    -- given: the options the user passed; a home object not read yet is nil in o but given
+    draw = function(s, o, given)
         local fish = fishList(o.fish)
         local nPlants = math.floor(o.plants)
         if nPlants < 0 or nPlants > MAX_PLANTS then error("plants is 0-" .. MAX_PLANTS, 0) end
         local lo, hi = o.temp_range[1], o.temp_range[2]
         if not (lo < hi) then error("temp_range is { slowest, fastest }, the first lower", 0) end
         local r = rng(o.seed)
-        local hasTemp, hasLight, hasPump, hasHeater = o.temp ~= nil, o.light ~= nil, o.pump ~= nil, o.heater ~= nil
+        local function has(k) return o[k] ~= nil or (given ~= nil and given[k] == true) end
+        local hasTemp, hasLight, hasPump, hasHeater = has("temp"), has("light"), has("pump"), has("heater")
 
         s:size(W, H)
         s:fog(shade(o.water, 0.06))
