@@ -4,15 +4,15 @@
     the heater glows while it heats. Needs no permissions and no configuration in the panel:
     everything is the widget's options, on the user's dashboard.
 
-        local lampa = _:get('CLU1->DOU_AKWA_LAMPA')
-        local pompa = _:get('CLU1->DOU_AKWA_POMPA')
+        local lampa = _:get('CLU212345678.DOU7401')
+        local pompa = _:get('CLU212345678.DOU7402')
 
         Dashboard.new('dom'):section('Salon', 'house')
           :widget('aquarium.aquarium', 'akwa', 'Akwarium', {
-              temp   = _:get('CLU1->T_AKWA'),   -- the water's temperature
+              temp   = _:get('CLU212345678.ONE7401'), -- the water's temperature
               light  = lampa,                   -- shown, and a button when mapped below
               pump   = pompa,
-              heater = _:get('CLU1->DOU_GRZALKA'),
+              heater = _:get('CLU212345678.DOU7403'),
               fish   = { { color = '#3fa9f5', count = 8 }, { color = '#f2545b', size = 1.7 } },
           }, {
               actions = {
