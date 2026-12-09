@@ -7,15 +7,15 @@ Wymaga vclu 1.15 lub nowszego.
 ## Na dashboardzie
 
 ```lua
-local lampa = _:get('CLU1->DOU_AKWA_LAMPA')
-local pompa = _:get('CLU1->DOU_AKWA_POMPA')
+local lampa = _:get('CLU212345678.DOU7401')
+local pompa = _:get('CLU212345678.DOU7402')
 
 Dashboard.new('dom'):section('Salon', 'house')
   :widget('aquarium.aquarium', 'akwa', 'Akwarium', {
-      temp   = _:get('CLU1->T_AKWA'),
+      temp   = _:get('CLU212345678.ONE7401'),
       light  = lampa,
       pump   = pompa,
-      heater = _:get('CLU1->DOU_GRZALKA'),
+      heater = _:get('CLU212345678.DOU7403'),
       fish   = { { color = '#3fa9f5', count = 8 }, { color = '#f2545b', size = 1.7 } },
   }, {
       actions = {
@@ -25,6 +25,8 @@ Dashboard.new('dom'):section('Salon', 'house')
   })
 :build()
 ```
+
+Ścieżki obiektów to numer seryjny CLU i ID obiektu, takie jak na liście obiektów w panelu vclu (tu przykładowe).
 
 Najprostsze akwarium to `:widget('aquarium.aquarium', 'akwa', 'Akwarium', {})`: woda, rośliny i dwa rodzaje ryb, bez niczego z domu.
 
