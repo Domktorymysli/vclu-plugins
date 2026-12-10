@@ -399,6 +399,24 @@
         "init.lua": "ff3cb0e115a7d22dc49517fc41a57e50afc646e03bc0e1125857548eee9e36e6",
         "README.md": "bd6468dae4845afaaa3ad0a113b2a26437fdbe8c7036dbbf069e541573329e7c"
       }
+    },
+    {
+      "id": "devices",
+      "name": "Urządzenia",
+      "version": "1.0.0",
+      "description": "Widgety urządzeń na dashboard: rekuperator, pompa ciepła, klimatyzator i roleta, w wyglądzie vclu; bez uprawnień",
+      "author": "vCLU",
+      "path": "plugins/devices",
+      "tags": [
+        "dashboard",
+        "widget",
+        "hvac",
+        "cover"
+      ],
+      "category": "dashboards",
+      "requires": {
+        "vclu": ">=1.15.0"
+      }
     }
   ]
 }
