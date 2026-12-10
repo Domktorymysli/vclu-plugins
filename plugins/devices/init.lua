@@ -21,8 +21,8 @@
 
 local plugin = Plugin:new("devices", {
     name = "Urządzenia",
-    version = "1.0.0",
-    description = "Dashboard widgets for home devices: heat recovery, heat pump, air conditioner, roller blind"
+    version = "1.1.0",
+    description = "Dashboard widgets for home devices: heat recovery, heat pump, air conditioner, roller blind, PV, EV charger, energy meter, alarm, gate, media player"
 })
 -- plugin:widget came with vclu 1.15
 if type(plugin.widget) ~= "function" then
@@ -48,6 +48,10 @@ local EN = {
     ["Bieg %d"] = "Speed %d",
     ["%d%%"] = "%d%%",
     ["Moc"] = "Power",
+    ["%.1f kW"] = "%.1f kW",
+    ["%.1f kWh"] = "%.1f kWh",
+    ["pobór"] = "import",
+    ["oddawanie"] = "export",
 }
 
 -- Modes a device may offer: the pill's text and what a screen reader says
@@ -143,6 +147,11 @@ GLYPHS = {
     down = { { d = "M-6 -3 L0 3 L6 -3" } },
     plus = { { d = "M-6 0 H6 M0 -6 V6" } },
     minus = { { d = "M-6 0 H6" } },
+    play = { { d = "M-4 -7 L7 0 L-4 7Z", fill = true } },
+    pause = { { d = "M-4 -6 V6 M4 -6 V6", sw = 3.2 } },
+    next = { { d = "M-6 -6 L3 0 L-6 6Z", fill = true }, { d = "M6 -6 V6", sw = 2.6 } },
+    prev = { { d = "M6 -6 L-3 0 L6 6Z", fill = true }, { d = "M-6 -6 V6", sw = 2.6 } },
+    note = { { d = "M-2 6 V-7 L7 -9 V4", sw = 2 }, { e = { -4.5, 6, 3, 2.4 } }, { e = { 4.5, 4, 3, 2.4 } } },
 }
 
 function glyph(g, name, ink, scale)
@@ -505,7 +514,6 @@ device("heatpump", {
         ["Pracuje"] = "Running",
         ["Postój"] = "Idle",
         ["Woda"] = "Water",
-        ["Moc"] = "Power",
         ["Nastawa wody"] = "Water set point",
         ["Pompa ciepła, nastawa wody"] = "Heat pump, water set point",
     },
@@ -691,6 +699,588 @@ device("roller", {
         ["Lamele"] = "Slats",
         ["Roleta, nachylenie lamel"] = "Blind, slat tilt",
         ["%d°"] = "%d°",
+    },
+})
+
+--------------------------------------------------------------------------------
+-- PV: panels, home, grid and battery around the inverter. Powers in W: grid + is
+-- taken from the grid, - given to it; battery + charging, - discharging.
+--------------------------------------------------------------------------------
+
+-- A stream between two points: dashes move the way the power flows (by its sign), faster with more
+local function stream(s, d, key, scale, color)
+    s:path{ d = d, stroke = "$border", sw = 4, cap = "round" }
+    s:path{ d = d, stroke = color, sw = 4, cap = "round",
+        flow = { dash = { 1, 11 }, idle = 0.5, speed = Draw.bind(key, { range = { -scale, scale }, to = { -150, 150 } }) } }
+end
+
+-- A round node with an icon and a name under it (or left of it, side = true); a ring bound
+-- to a variable not read yet leaves the base ring
+local function node(s, x, y, icon, name, ring, side)
+    local g = s:group{ x = x, y = y }
+    g:ellipse{ rx = 28, ry = 28, fill = "$surface2", stroke = "$border", sw = 2 }
+    g:ellipse{ rx = 28, ry = 28, stroke = ring, sw = 2 }
+    if icon then
+        g:icon{ name = icon, size = 24, fill = "$text2" }
+        g:icon{ name = icon, size = 24, fill = ring }
+    end
+    if side then
+        g:text{ x = -38, text = name, size = 11, fill = "$text2", align = "right" }
+    else
+        g:text{ y = 41, text = name, size = 11, fill = "$text2" }
+    end
+    return g
+end
+
+device("pv", {
+    options = {
+        title = { type = "string", default = "Fotowoltaika" },
+        pv = { type = "value" },                       -- W from the panels
+        load = { type = "value" },                     -- W the home uses
+        grid = { type = "value" },                     -- W, + from the grid, - to it
+        battery = { type = "value" },                  -- W, + charging, - discharging
+        soc = { type = "value" },                      -- battery %, 0-100
+        yield = { type = "value" },                    -- kWh made today
+        max = { type = "number", default = 10 },       -- kW at which the streams run fastest
+    },
+
+    draw = function(s, o, given)
+        if not (o.max > 0) then error("max is the power in kW at which the streams run fastest, above 0", 0) end
+        local has = giver(o, given)
+        local kw = o.max
+        local hasBattery = has("battery") or has("soc")
+        header(s, "sun", o.title)
+        if has("yield") then status(s, Draw.bind("yield", { format = "Dziś %.1f kWh" })) end
+
+        local cx = 200
+        local cy = 150
+        local gridColor = Draw.bind("grid", { range = { -0.05, 0.05 }, colors = { "$ok", "$warn" } })
+        if has("pv") then stream(s, "M200 92 V138", "pv", kw, "$warn") end
+        if has("grid") then stream(s, "M80 150 H186", "grid", kw, gridColor) end
+        if has("load") then stream(s, "M214 150 H320", "load", kw, "$accent") end
+        if has("battery") then stream(s, "M200 162 V214", "battery", kw, "$accent") end
+        s:group{ x = cx, y = cy, behave = { type = "pulse", scale = { 1, 1.3 }, period = 2 } }
+            :ellipse{ rx = 6, ry = 6, fill = "$text" }
+
+        if has("pv") then
+            local g = node(s, 200, 64, nil, "Panele", "$warn", true)
+            g:group{ behave = { type = "spin", speed = Draw.bind("pv", { range = { 0, kw }, to = { 0, 0.12 } }) } }
+                :icon{ name = "sun", size = 24, fill = "$warn" }
+            s:text{ x = 212, y = 114, text = Draw.bind("pv", { format = "%.1f kW", abs = true }), size = 12, weight = 700, align = "left" }
+        end
+        if has("grid") then
+            node(s, 50, 150, "pylon", "Sieć", gridColor)
+            s:text{ x = 133, y = 137, text = Draw.bind("grid", { format = "%.1f kW", abs = true }), size = 12, weight = 700 }
+            s:text{ x = 133, y = 165, text = Draw.bind("grid_dir", { map = { import = "pobór", export = "oddawanie" } }), size = 10.5, fill = "$text2" }
+        end
+        if has("load") then
+            node(s, 350, 150, "home", "Dom", "$accent")
+            s:text{ x = 267, y = 137, text = Draw.bind("load", { format = "%.1f kW", abs = true }), size = 12, weight = 700 }
+        end
+        if hasBattery then
+            local g = node(s, 200, 244, nil, "Magazyn", "$accent")
+            g:rect{ x = -4, y = -16, w = 8, h = 3, r = 1, fill = "$text2" }
+            g:rect{ x = -9, y = -13, w = 18, h = 26, r = 3, stroke = "$text2", sw = 2 }
+            if has("soc") then
+                g:rect{ x = -6, y = Draw.bind("soc", { range = { 0, 100 }, to = { 10, -10 }, tween = 600 }), w = 12,
+                    h = Draw.bind("soc", { range = { 0, 100 }, to = { 0, 20 }, tween = 600 }), r = 1.5,
+                    fill = Draw.bind("soc", { range = { 0, 100 }, colors = { "$danger", "$warn", "$accent", "$accent", "$accent" }, tween = 600 }) }
+                s:text{ x = 246, y = 244, text = Draw.bind("soc", { format = "%d%%" }), size = 15, weight = 700, align = "left" }
+            end
+            if has("battery") then
+                s:text{ x = 212, y = 180, text = Draw.bind("battery", { format = "%.1f kW", abs = true }), size = 12, weight = 700, align = "left" }
+                s:text{ x = 212, y = 195, text = Draw.bind("bat_dir", { map = { charge = "ładowanie", discharge = "rozładowanie" } }),
+                    size = 10.5, fill = "$text2", align = "left" }
+            end
+        end
+        s:size(W, hasBattery and 296 or 214)
+    end,
+
+    values = function(o)
+        local function kw(v) v = num(v) return v and v / 1000 end
+        local grid = kw(o.grid)
+        local bat = kw(o.battery)
+        return {
+            pv = kw(o.pv), load = kw(o.load), grid = grid, battery = bat, soc = num(o.soc), yield = num(o.yield),
+            grid_dir = grid and (grid > 0.005 and "import" or (grid < -0.005 and "export" or "none")) or nil,
+            bat_dir = bat and (bat > 0.005 and "charge" or (bat < -0.005 and "discharge" or "none")) or nil,
+        }
+    end,
+
+    en = {
+        ["Fotowoltaika"] = "Solar",
+        ["Dziś %.1f kWh"] = "Today %.1f kWh",
+        ["Panele"] = "Panels",
+        ["Sieć"] = "Grid",
+        ["Dom"] = "Home",
+        ["Magazyn"] = "Battery",
+        ["ładowanie"] = "charging",
+        ["rozładowanie"] = "discharging",
+    },
+})
+
+--------------------------------------------------------------------------------
+-- EV CHARGER
+--------------------------------------------------------------------------------
+
+device("charger", {
+    options = {
+        title = { type = "string", default = "Ładowarka" },
+        charging = { type = "value" },                 -- on while it charges (the contactor)
+        connected = { type = "value" },                -- on while a car is plugged in
+        power = { type = "value" },                    -- W
+        energy = { type = "value" },                   -- kWh this session
+        off_at = { type = "value" },                   -- when it turns off: minutes left, or a text such as "22:30"
+    },
+
+    draw = function(s, o, given)
+        local has = giver(o, given)
+        header(s, "power", o.title, 190)
+        if has("charging") or has("connected") then
+            status(s, Draw.bind("status", { map = { charging = "Ładuje", connected = "Podłączony", idle = "Wolny" } }))
+        end
+
+        -- the wallbox, its ring lit while it charges, the cable to the car flowing
+        local box = s:group{ x = 30, y = 46 }
+        box:rect{ w = 70, h = 104, r = 12, fill = "$surface2", stroke = "$border", sw = 1 }
+        box:ellipse{ cx = 35, cy = 40, rx = 18, ry = 18, fill = "$surface", stroke = "$dim", sw = 4 }
+        if has("charging") then
+            box:group{ x = 35, y = 40, opacity = Draw.bind("charging", { map = { [true] = 1, ["else"] = 0 }, tween = 400 }),
+                    behave = { type = "pulse", opacity = { 1, 0.45 }, period = 1.6 } }
+                :ellipse{ rx = 18, ry = 18, stroke = "$accent", sw = 4 }
+        end
+        box:icon{ x = 35, y = 40, name = "power", size = 16, fill = lit(has("charging") and "charging", true, "$accent", "$text2") }
+        local cable = "M100 120 C140 120 140 150 176 150"
+        s:path{ d = cable, stroke = "$border", sw = 4, cap = "round" }
+        if has("charging") then
+            s:path{ d = cable, stroke = "$accent", sw = 4, cap = "round",
+                flow = { dash = { 1, 10 }, idle = 0.5, speed = Draw.bind("charging", { map = { [true] = 40, ["else"] = 0 } }) } }
+        end
+        -- the car, drawn when nothing says it is not there
+        local car = s:group{ x = 176, y = 120,
+            opacity = has("connected") and Draw.bind("connected", { map = { [true] = 1, ["else"] = 0.35 }, tween = 300 }) or 1 }
+        car:path{ d = "M0 30 V18 L14 4 H46 L62 18 H72 Q78 18 78 24 V30 Z", fill = "$raised", stroke = "$border", sw = 1 }
+        car:path{ d = "M17 8 H30 V18 H8 Z M34 8 H44 L55 18 H34 Z", fill = "$surface2" }
+        car:ellipse{ cx = 18, cy = 32, rx = 7, ry = 7, fill = "$text2" }
+        car:ellipse{ cx = 60, cy = 32, rx = 7, ry = 7, fill = "$text2" }
+
+        readings(s, {
+            { shown = has("power"), label = "Moc", text = Draw.bind("power", { format = "%.1f kW" }) },
+            { shown = has("energy"), label = "W tej sesji", text = Draw.bind("energy", { format = "%.1f kWh" }) },
+        }, 270, 52, 1, 120, 44)
+        if has("off_at") then
+            s:text{ x = 270, y = 148, text = Draw.bind("off_at", { format = "Wyłączenie %s" }), size = 11, fill = "$text2", align = "left", maxW = 120 }
+        end
+
+        local key = has("charging") and "charging" or nil
+        local y = 182
+        pillButton(s, { x = 16, y = y, w = 178, h = 34, action = "start", label = "Zacznij ładowanie", text = "Start", size = 13, key = key, when = true })
+        pillButton(s, { x = 206, y = y, w = 178, h = 34, action = "stop", label = "Zatrzymaj ładowanie", text = "Stop", size = 13 })
+        s:size(W, y + 46)
+    end,
+
+    values = function(o)
+        local status
+        if o.charging ~= nil or o.connected ~= nil then
+            if on(o.charging) then status = "charging"
+            elseif on(o.connected) then status = "connected"
+            else status = "idle" end
+        end
+        local off = o.off_at
+        if type(off) == "number" then off = math.floor(off + 0.5) .. " min"
+        elseif type(off) ~= "string" then off = nil end
+        local p = num(o.power)
+        return { charging = on3(o.charging), connected = on3(o.connected), status = status,
+            power = p and p / 1000, energy = num(o.energy), off_at = off }
+    end,
+
+    actions = { start = hint("start"), stop = hint("stop") },
+
+    en = {
+        ["Ładowarka"] = "EV charger",
+        ["Ładuje"] = "Charging",
+        ["Podłączony"] = "Plugged in",
+        ["Wolny"] = "Free",
+        ["W tej sesji"] = "This session",
+        ["Wyłączenie %s"] = "Turns off %s",
+        ["Zacznij ładowanie"] = "Start charging",
+        ["Zatrzymaj ładowanie"] = "Stop charging",
+        ["Start"] = "Start",
+        ["Stop"] = "Stop",
+    },
+})
+
+--------------------------------------------------------------------------------
+-- ENERGY METER: power on a gauge (negative is given to the grid), today and this
+-- month, and what the energy given to the grid is worth at a price per kWh
+--------------------------------------------------------------------------------
+
+device("meter", {
+    options = {
+        title = { type = "string", default = "Licznik energii" },
+        power = { type = "value" },                    -- W, - when energy goes to the grid
+        max = { type = "number", default = 10 },       -- kW at the end of the gauge
+        today = { type = "value" },                    -- kWh
+        month = { type = "value" },                    -- kWh
+        exported = { type = "value" },                 -- kWh given to the grid
+        price = { type = "value" },                    -- what one kWh given to the grid is worth
+        currency = { type = "string", default = "zł" },
+    },
+
+    draw = function(s, o, given)
+        if not (o.max > 0) then error("max is the power in kW at the end of the gauge, above 0", 0) end
+        if #o.currency > 8 or o.currency:find("%", 1, true) then error("currency is up to 8 characters, without %", 0) end
+        local has = giver(o, given)
+        header(s, "pylon", o.title)
+
+        local g = s:group{ x = 104, y = 128 }
+        g:ellipse{ rx = 78, ry = 78, arc = { -135, 135 }, stroke = "$dim", sw = 10, cap = "round" }
+        if has("power") then
+            local to = Draw.bind("power", { range = { 0, o.max }, to = { -135, 135 }, abs = true, tween = 600 })
+            g:ellipse{ rx = 78, ry = 78, arc = { -135, to }, sw = 10, cap = "round",
+                stroke = Draw.bind("dir", { map = { export = "$ok", import = "$accent", none = "$accent/00" } }) }
+            g:text{ y = -4, text = Draw.bind("power", { format = "%.1f kW", abs = true }), size = 24, weight = 700 }
+            g:text{ y = 22, text = Draw.bind("dir", { map = { import = "pobór", export = "oddawanie", none = "" } }), size = 11, fill = "$text2" }
+        end
+        g:text{ x = -58, y = 72, text = "0", size = 10.5, fill = "$text2" }
+        g:text{ x = 58, y = 72, text = Draw.bind("max_kw", { format = "%.1f kW" }), size = 10.5, fill = "$text2" }
+
+        local worth = has("exported") and has("price")
+        readings(s, {
+            { shown = has("today"), label = "Dziś", text = Draw.bind("today", { format = "%.1f kWh" }) },
+            { shown = has("month"), label = "Ten miesiąc", text = Draw.bind("month", { format = "%.0f kWh" }) },
+            { shown = has("exported"), label = "Oddane", text = Draw.bind("exported", { format = "%.1f kWh" }) },
+            { shown = worth, label = "Wartość oddanej", text = Draw.bind("worth", { format = "%.2f " .. o.currency }) },
+        }, 216, 58, 1, 170, 44)
+        s:size(W, 232)
+    end,
+
+    values = function(o)
+        local p = num(o.power)
+        local exported = num(o.exported)
+        local price = num(o.price)
+        local dir
+        if p then dir = p > 5 and "import" or (p < -5 and "export" or "none") end
+        return { power = p and p / 1000, dir = dir, max_kw = num(o.max),
+            today = num(o.today), month = num(o.month), exported = exported,
+            worth = exported and price and exported * price or nil }
+    end,
+
+    en = {
+        ["Licznik energii"] = "Energy meter",
+        ["%.0f kWh"] = "%.0f kWh",
+        ["Dziś"] = "Today",
+        ["Ten miesiąc"] = "This month",
+        ["Oddane"] = "Exported",
+        ["Wartość oddanej"] = "Exported worth",
+        ["%.2f zł"] = "%.2f zł",
+    },
+})
+
+--------------------------------------------------------------------------------
+-- ALARM: zones and their state, to look at; nothing is armed or disarmed here
+--------------------------------------------------------------------------------
+
+local MAX_ZONES = 8
+
+-- A zone's state: armed, disarmed or alarm, from text, true/false or 0/1/2
+local function zoneState(v)
+    if v == nil then return nil end
+    if v == 2 then return "alarm" end
+    if type(v) == "string" then
+        v = v:lower()
+        if v == "armed" or v == "on" then return "armed" end
+        if v == "disarmed" or v == "off" then return "disarmed" end
+        if v == "alarm" then return "alarm" end
+        return nil
+    end
+    return on(v) and "armed" or "disarmed"
+end
+
+local alarmOptions = {
+    title = { type = "string", default = "Alarm" },
+    zones = { type = "list", required = true },        -- the zones' names, in order
+    last = { type = "value" },                          -- the last violation, as text
+}
+for i = 1, MAX_ZONES do alarmOptions["zone" .. i] = { type = "value" } end
+
+device("alarm", {
+    options = alarmOptions,
+
+    draw = function(s, o, given)
+        local zones = o.zones
+        if next(zones) ~= nil and #zones == 0 then error("zones is a list of names: { 'Parter', 'Garaż' }", 0) end
+        if #zones < 1 or #zones > MAX_ZONES then error("zones: 1 to " .. MAX_ZONES .. " names", 0) end
+        for i, z in ipairs(zones) do
+            if type(z) ~= "string" or z == "" or #z > 60 then error("zones[" .. i .. "] is a name up to 60 characters", 0) end
+        end
+        local has = giver(o, given)
+        for i = #zones + 1, MAX_ZONES do
+            if has("zone" .. i) then error("zone" .. i .. " has no name in zones", 0) end
+        end
+
+        header(s, "shield", o.title, 200)
+        status(s, Draw.bind("overall", { map = { alarm = "Alarm!", armed = "Uzbrojony", partly = "Częściowo uzbrojony", disarmed = "Rozbrojony" } }))
+        local y = 50
+        local rh = #zones > 5 and 30 or 36
+        for i, name in ipairs(zones) do
+            local key = "zone" .. i
+            local row = s:group{ x = 16, y = y }
+            row:rect{ w = W - 32, h = rh, r = 10, fill = "$surface2" }
+            row:group{ opacity = Draw.bind(key, { map = { alarm = 1, ["else"] = 0 } }),
+                    behave = { type = "pulse", opacity = { 1, 0.3 }, period = 0.9 } }
+                :rect{ w = W - 32, h = rh, r = 10, fill = "$danger/30", stroke = "$danger", sw = 1.5 }
+            row:icon{ x = 22, y = rh / 2, size = 18, name = Draw.bind(key, { map = { disarmed = "unlock", armed = "lock", alarm = "lock" } }),
+                fill = Draw.bind(key, { map = { armed = "$accent", alarm = "$danger", disarmed = "$text2" } }) }
+            row:text{ x = 42, y = rh / 2, text = name, size = 13, weight = 600, align = "left", maxW = 200 }
+            row:text{ x = W - 46, y = rh / 2, text = Draw.bind(key, { map = { armed = "uzbrojona", disarmed = "rozbrojona", alarm = "ALARM" } }),
+                size = 12, weight = 600, align = "right",
+                fill = Draw.bind(key, { map = { armed = "$accent", alarm = "$danger", disarmed = "$text2" } }) }
+            y = y + rh + 6
+        end
+        if has("last") then
+            s:text{ x = 16, y = y + 10, text = "Ostatnie naruszenie", size = 10.5, fill = "$text2", align = "left" }
+            s:text{ x = 16, y = y + 28, text = Draw.bind("last"), size = 12, align = "left", maxW = W - 32 }
+            y = y + 42
+        end
+        s:size(W, y + 6)
+    end,
+
+    values = function(o)
+        local out = { last = type(o.last) == "string" and o.last or nil }
+        local armed, total, alarm = 0, 0, false
+        for i = 1, MAX_ZONES do
+            local st = zoneState(o["zone" .. i])
+            out["zone" .. i] = st
+            if st then
+                total = total + 1
+                if st == "alarm" then alarm = true end
+                if st == "armed" then armed = armed + 1 end
+            end
+        end
+        if alarm then out.overall = "alarm"
+        elseif total > 0 then out.overall = armed == total and "armed" or (armed > 0 and "partly" or "disarmed") end
+        return out
+    end,
+
+    actions = {},
+
+    en = {
+        ["Alarm"] = "Alarm",
+        ["Alarm!"] = "Alarm!",
+        ["Uzbrojony"] = "Armed",
+        ["Częściowo uzbrojony"] = "Partly armed",
+        ["Rozbrojony"] = "Disarmed",
+        ["uzbrojona"] = "armed",
+        ["rozbrojona"] = "disarmed",
+        ["ALARM"] = "ALARM",
+        ["Ostatnie naruszenie"] = "Last violation",
+    },
+})
+
+--------------------------------------------------------------------------------
+-- GATE: a garage door going up or a sliding gate, by its state or position
+-- (100 open, 0 closed), with open, stop and close
+--------------------------------------------------------------------------------
+
+local GATE_STATES = { open = 100, opening = 60, closed = 0, closing = 40, stopped = 50 }
+
+device("gate", {
+    options = {
+        title = { type = "string", default = "Brama" },
+        kind = { type = "string", default = "garage" }, -- "garage" (goes up) or "sliding"
+        state = { type = "value" },                     -- open, opening, closed, closing or stopped
+        position = { type = "value" },                  -- 0 closed .. 100 open
+        opened_at = { type = "value" },                 -- os.time() it opened at: shows for how long
+    },
+
+    draw = function(s, o, given)
+        if o.kind ~= "garage" and o.kind ~= "sliding" then error("kind is 'garage' or 'sliding'", 0) end
+        local has = giver(o, given)
+        header(s, "home", o.title, 190)
+        if has("state") then
+            status(s, Draw.bind("state", { map = { open = "Otwarta", opening = "Otwiera się", closed = "Zamknięta",
+                closing = "Zamyka się", stopped = "Zatrzymana" } }))
+        end
+
+        -- openness 0..100 from the position, else from the state
+        local shown = has("position") or has("state")
+        local open = function(lo, hi) return shown and Draw.bind("open", { range = { 0, 100 }, to = { lo, hi }, tween = 900 }) or lo end
+        local fx, fy, fw, fh = 24, 48, 180, 150
+        s:rect{ x = fx, y = fy, w = fw, h = fh, r = 6, fill = "$bg", stroke = "$border", sw = 2 }
+        if o.kind == "garage" then
+            -- panels rolling up into the lintel
+            -- panels in a fixed clip, moved up as it opens: closed before the first reading
+            local door = s:group{ clip = { kind = "rect", x = fx + 6, y = fy + 6, w = fw - 12, h = fh - 12 } }:group{ y = open(0, -(fh - 12)) }
+            door:rect{ x = fx + 6, y = fy + 6, w = fw - 12, h = fh - 12, fill = "$raised" }
+            local d = {}
+            for y = fy + 6 + 23, fy + fh - 8, 23 do d[#d + 1] = "M" .. (fx + 6) .. " " .. y .. " H" .. (fx + fw - 6) end
+            door:path{ d = table.concat(d, " "), stroke = "$border", sw = 2 }
+            s:rect{ x = fx - 4, y = fy - 6, w = fw + 8, h = 10, r = 3, fill = "$dim" }
+        else
+            -- a leaf sliding to the left, its bars
+            local leaf = s:group{ clip = { kind = "rect", x = fx + 2, y = fy, w = fw - 4, h = fh }, }
+            local g = leaf:group{ x = open(0, -(fw - 20)) }
+            g:rect{ x = fx + 6, y = fy + 30, w = fw - 12, h = fh - 36, r = 3, fill = "$raised", stroke = "$border", sw = 1 }
+            local d = {}
+            for x = fx + 22, fx + fw - 12, 16 do d[#d + 1] = "M" .. x .. " " .. (fy + 36) .. " V" .. (fy + fh - 12) end
+            g:path{ d = table.concat(d, " "), stroke = "$border", sw = 2.5 }
+            s:rect{ x = fx - 4, y = fy + fh - 4, w = fw + 8, h = 6, r = 2, fill = "$dim" }
+        end
+        -- an arrow pulsing while it moves
+        if has("state") then
+            s:group{ x = fx + fw / 2, y = fy + fh / 2, opacity = Draw.bind("state", { map = { opening = 1, closing = 1, ["else"] = 0 } }),
+                    rotate = o.kind == "garage" and Draw.bind("state", { map = { closing = 180, ["else"] = 0 } })
+                        or Draw.bind("state", { map = { closing = 90, ["else"] = 270 } }),
+                    behave = { type = "pulse", scale = { 1, 1.25 }, opacity = { 1, 0.4 }, period = 0.9 } }
+                :ellipse{ rx = 20, ry = 20, fill = "$surface/c0" }
+                :group{ scale = 1.4 }:path{ d = GLYPHS.up[1].d, stroke = "$accent", sw = 2.6, cap = "round" }
+        end
+
+        local cx = 310
+        if has("position") then
+            s:text{ x = cx, y = 66, text = Draw.bind("open", { format = "%d%%" }), size = 26, weight = 700 }
+            s:text{ x = cx, y = 90, text = "Otwarcie", size = 11, fill = "$text2" }
+        end
+        if has("opened_at") then
+            s:text{ x = cx, y = 112, text = Draw.bind("open_min", { format = "otwarta od %d min" }), size = 11, fill = "$text2",
+                opacity = Draw.bind("open_shown", { map = { [true] = 1, ["else"] = 0 } }) }
+        end
+        motionButtons(s, cx, 158, has("state") and "state" or nil, "opening", "closing", { "Otwórz bramę", "Zatrzymaj bramę", "Zamknij bramę" })
+        s:size(W, 214)
+    end,
+
+    values = function(o)
+        local st = word(o.state)
+        if st and GATE_STATES[st] == nil then st = nil end
+        local pos = num(o.position)
+        local open = pos
+        if open == nil and st then open = GATE_STATES[st] end
+        local mins
+        local at = num(o.opened_at)
+        if at and st ~= "closed" and (pos == nil or pos > 0) then mins = math.max(0, math.floor((os.time() - at) / 60)) end
+        return { state = st, open = open, open_min = mins, open_shown = mins ~= nil }
+    end,
+
+    actions = { open = hint("open"), stop = hint("stop"), close = hint("close") },
+
+    en = {
+        ["Brama"] = "Gate",
+        ["Otwarta"] = "Open",
+        ["Otwiera się"] = "Opening",
+        ["Zamknięta"] = "Closed",
+        ["Zamyka się"] = "Closing",
+        ["Zatrzymana"] = "Stopped",
+        ["Otwarcie"] = "Open",
+        ["otwarta od %d min"] = "open for %d min",
+        ["Otwórz bramę"] = "Open the gate",
+        ["Zatrzymaj bramę"] = "Stop the gate",
+        ["Zamknij bramę"] = "Close the gate",
+    },
+})
+
+--------------------------------------------------------------------------------
+-- MEDIA PLAYER: cover, title and artist, play/pause, previous and next, a volume knob
+--------------------------------------------------------------------------------
+
+device("player", {
+    options = {
+        title = { type = "string", default = "Muzyka" },
+        playing = { type = "value" },                   -- on while it plays ("play" counts as on)
+        track = { type = "value" },                     -- text
+        artist = { type = "value" },                    -- text
+        cover = { type = "value" },                     -- "media:<name>" from the media library
+        volume = { type = "value" },                    -- 0..volume_max
+        volume_max = { type = "number", default = 100 },
+        source = { type = "value" },                    -- text
+        zone = { type = "value" },                      -- text
+    },
+
+    draw = function(s, o, given)
+        if not (o.volume_max >= 1 and o.volume_max <= 1000 and o.volume_max % 1 == 0) then
+            error("volume_max is a whole number 1-1000", 0)
+        end
+        local has = giver(o, given)
+        header(s, "note", o.title, 220)
+        if has("zone") then status(s, Draw.bind("zone")) end
+
+        -- the cover, or a note on a plain square while there is none
+        s:rect{ x = 16, y = 46, w = 112, h = 112, r = 10, fill = "$surface2", stroke = "$border", sw = 1 }
+        glyph(s:group{ x = 72, y = 102 }, "note", "$dim", 2.6)
+        if has("cover") then s:image{ x = 16, y = 46, w = 112, h = 112, href = Draw.bind("cover") } end
+
+        if has("track") then
+            s:text{ x = 142, y = 62, text = Draw.bind("track"), size = 15, weight = 700, align = "left", maxW = 150 }
+        end
+        if has("artist") then
+            s:text{ x = 142, y = 84, text = Draw.bind("artist"), size = 12, fill = "$text2", align = "left", maxW = 150 }
+        end
+        if has("source") then
+            s:text{ x = 142, y = 104, text = Draw.bind("source"), size = 10.5, fill = "$text2", align = "left", maxW = 150 }
+        end
+
+        -- with playing given, the button sends the state to switch to (nothing before the first
+        -- reading); without it, nothing: the user's function toggles
+        local key = has("playing") and "playing" or nil
+        button(s, { x = 162, y = 140, r = 16, glyph = "prev", action = "prev", label = "Poprzedni utwór" })
+        s:group{ x = 212, y = 140, press = 0.9, tap = { action = "play_pause", area = { -26, -26, 52, 52 },
+                arg = key and Draw.bind("play", { map = { playing = false, paused = true } }) or nil,
+                state = key and Draw.bind("playing") or nil,
+                label = key and Draw.bind("play", { map = { playing = "Pauza", paused = "Odtwarzaj", unknown = "Odtwarzaj albo pauza" } })
+                    or "Odtwarzaj albo pauza" } }
+            :ellipse{ rx = 22, ry = 22, fill = "$accent" }
+            :group{ opacity = key and Draw.bind("playing", { map = { [true] = 0, ["else"] = 1 } }) or 1 }
+                :group{ x = 1 }:path{ d = GLYPHS.play[1].d, fill = "$onAccent" }
+        if key then
+            s:group{ x = 212, y = 140, opacity = Draw.bind("playing", { map = { [true] = 1, ["else"] = 0 } }) }
+                :path{ d = GLYPHS.pause[1].d, stroke = "$onAccent", sw = 3.2, cap = "round" }
+        end
+        button(s, { x = 262, y = 140, r = 16, glyph = "next", action = "next", label = "Następny utwór" })
+
+        -- the volume knob: drag around it
+        if has("volume") then
+            local vmax = o.volume_max
+            local angle = Draw.bind("volume", { range = { 0, vmax }, to = { -135, 135 }, tween = 150 })
+            local k = s:group{ x = 344, y = 108, drag = { bind = "volume", action = "set_volume", axis = "angle", center = { 0, 0 },
+                angles = { -135, 135 }, range = { 0, vmax }, step = 1, label = "Głośność", value = "%d", area = { -44, -44, 88, 88 } } }
+            k:ellipse{ rx = 40, ry = 40, fill = "$surface2", stroke = "$border", sw = 1 }
+            k:ellipse{ rx = 32, ry = 32, arc = { -135, 135 }, stroke = "$dim", sw = 5, cap = "round" }
+            k:ellipse{ rx = 32, ry = 32, arc = { -135, angle }, sw = 5, cap = "round",
+                stroke = Draw.bind("volume", { range = { 0, vmax }, colors = { "$accent", "$accent" } }) }
+            k:group{ rotate = angle }:ellipse{ cy = -32, rx = 5, ry = 5, sw = 1.5,
+                fill = Draw.bind("volume", { range = { 0, vmax }, colors = { "$text", "$text" } }) }
+            k:text{ y = 0, text = Draw.bind("volume", { format = "%d" }), size = 16, weight = 700 }
+            s:text{ x = 344, y = 162, text = "Głośność", size = 10.5, fill = "$text2" }
+        end
+        s:size(W, 176)
+    end,
+
+    values = function(o)
+        local function text(v)
+            if type(v) == "number" then return tostring(v) end
+            if type(v) ~= "string" then return nil end
+            return v
+        end
+        local p = o.playing
+        local playing
+        if p ~= nil then playing = p == "play" or p == "playing" or (p ~= "pause" and p ~= "stop" and on(p)) end
+        local cover = type(o.cover) == "string" and o.cover:match("^media:[%w_%-%.]+$") and o.cover or nil
+        return { playing = playing, play = playing == nil and "unknown" or (playing and "playing" or "paused"),
+            track = text(o.track), artist = text(o.artist), source = text(o.source), zone = text(o.zone),
+            cover = cover, volume = num(o.volume) }
+    end,
+
+    actions = { play_pause = hint("play_pause"), next = hint("next"), prev = hint("prev"), set_volume = hint("set_volume") },
+
+    en = {
+        ["Muzyka"] = "Music",
+        ["Poprzedni utwór"] = "Previous track",
+        ["Następny utwór"] = "Next track",
+        ["Pauza"] = "Pause",
+        ["Odtwarzaj"] = "Play",
+        ["Odtwarzaj albo pauza"] = "Play or pause",
+        ["Głośność"] = "Volume",
+        ["%d"] = "%d",
     },
 })
 

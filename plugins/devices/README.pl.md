@@ -1,6 +1,6 @@
 # Urządzenia
 
-Widgety urządzeń na dashboard, rysowane jako sceny w wyglądzie vclu: rekuperator, pompa ciepła, klimatyzator i roleta. Każdy widget rysuje to, co mu podasz, a resztę pomija. Sam niczego nie przełącza: każdy przycisk i suwak wywołuje Twoją funkcję z `opts.actions`. Plugin nie ma konfiguracji w panelu i nie potrzebuje uprawnień.
+Widgety urządzeń na dashboard, rysowane jako sceny w wyglądzie vclu: rekuperator, pompa ciepła, klimatyzator, roleta, fotowoltaika z magazynem, ładowarka samochodu, licznik energii, strefy alarmu, brama i odtwarzacz. Każdy widget rysuje to, co mu podasz, a resztę pomija. Sam niczego nie przełącza: każdy przycisk, suwak i pokrętło wywołuje Twoją funkcję z `opts.actions`. Plugin nie ma konfiguracji w panelu i nie potrzebuje uprawnień.
 
 Wymaga vclu 1.15 lub nowszego. [English](README.md)
 
@@ -235,6 +235,216 @@ Dashboard.new('dom'):section('Salon', 'house')
 | `set_position` | Od 0 do 100, jak przeciągnięto (góra uchwytu to 100). Twoja funkcja go zaokrągla i ogranicza |
 | `set_tilt` | Od 0 do 90, co 5. Twoja funkcja go ogranicza |
 
+## Fotowoltaika: `pv`
+
+Panele, dom, sieć i magazyn wokół falownika, połączone strumieniami, których kreski płyną w stronę przepływu energii, tym szybciej, im jej więcej. Strumień sieci jest zielony, gdy energia płynie do sieci. Rysowane są tylko części, które podasz. Widget tylko pokazuje, nie ma akcji.
+
+Moce są w W, ze znakiem: **grid** dodatni to pobór z sieci, ujemny oddawanie do niej; **battery** dodatni to ładowanie, ujemny rozładowanie. Urządzenie, które liczy odwrotnie, odwracasz w funkcji: `grid = function() return -x:getValue() end`.
+
+```lua
+local CLU = 'CLU212345678'
+
+Dashboard.new('dom'):section('Energia', 'lightning')
+  :widget('devices.pv', 'pv', 'Fotowoltaika', {
+      pv      = Wire.variable(CLU, 'pv_moc'),
+      load    = Wire.variable(CLU, 'dom_moc'),
+      grid    = Wire.variable(CLU, 'siec_moc'),
+      battery = Wire.variable(CLU, 'magazyn_moc'),
+      soc     = Wire.variable(CLU, 'magazyn_soc'),
+      yield   = Wire.variable(CLU, 'pv_dzis'),
+  })
+:build()
+```
+
+| Opcja | Co to jest | Domyślnie |
+|-------|------------|-----------|
+| `pv` | Moc z paneli, W | brak |
+| `load` | Moc, którą zużywa dom, W | brak |
+| `grid` | Moc sieci, W: + pobór, − oddawanie | brak |
+| `battery` | Moc magazynu, W: + ładowanie, − rozładowanie | brak |
+| `soc` | Naładowanie magazynu, % | brak |
+| `yield` | Energia wyprodukowana dziś, kWh | brak |
+| `max` | Moc w kW, przy której strumienie płyną najszybciej | 10 |
+| `title` | Nazwa u góry | `Fotowoltaika` |
+
+## Ładowarka samochodu: `charger`
+
+Ładowarka ścienna z pierścieniem, który świeci podczas ładowania, przewód do samochodu z płynącą energią, moc, energia tej sesji, godzina wyłączenia oraz Start i Stop.
+
+```lua
+local CLU = 'CLU212345678'
+local stycznik = _:get('CLU212345678.DOU0005')
+
+Dashboard.new('dom'):section('Garaż', 'car-front')
+  :widget('devices.charger', 'ev', 'Ładowarka', {
+      charging = stycznik,
+      power    = Wire.variable(CLU, 'ev_moc'),
+      energy   = Wire.variable(CLU, 'ev_energia'),
+      off_at   = Wire.variable(CLU, 'ev_wylaczenie'),
+  }, {
+      actions = {
+          start = function() stycznik:switchOn() end,
+          stop  = function() stycznik:switchOff() end,
+      },
+      remote = { confirm = true },
+  })
+:build()
+```
+
+| Opcja | Co to jest | Domyślnie |
+|-------|------------|-----------|
+| `charging` | Włączony, gdy ładuje (stycznik) | brak |
+| `connected` | Włączony, gdy samochód jest podłączony; bez tej opcji samochód jest zawsze narysowany | brak |
+| `power` | Moc ładowania, W | brak |
+| `energy` | Energia tej sesji, kWh | brak |
+| `off_at` | Kiedy ładowanie się wyłączy: minuty do końca (liczba) albo tekst, np. `"22:30"` | brak |
+| `title` | Nazwa u góry | `Ładowarka` |
+
+| Akcja | Wartość |
+|-------|---------|
+| `start`, `stop` | brak |
+
+Ładowanie kosztuje, więc przykład pyta przed każdym stuknięciem (`remote = { confirm = true }`, dla oglądających przez chmurę); dashboard z `:auth('pin')` pyta też o PIN.
+
+## Licznik energii: `meter`
+
+Moc na wskaźniku, energia dziś i w tym miesiącu, energia oddana do sieci i jej wartość przy cenie za kWh, którą podasz (np. cenie rynkowej, po jakiej rozliczana jest Twoja energia). Widget tylko pokazuje, nie ma akcji.
+
+```lua
+local CLU = 'CLU212345678'
+
+Dashboard.new('dom'):section('Energia', 'lightning')
+  :widget('devices.meter', 'licznik', 'Licznik', {
+      power    = Wire.variable(CLU, 'licznik_moc'),
+      max      = 12,
+      today    = Wire.variable(CLU, 'licznik_dzis'),
+      month    = Wire.variable(CLU, 'licznik_miesiac'),
+      exported = Wire.variable(CLU, 'oddane_miesiac'),
+      price    = Wire.variable(CLU, 'cena_oddanej'),
+  })
+:build()
+```
+
+| Opcja | Co to jest | Domyślnie |
+|-------|------------|-----------|
+| `power` | Moc, W; ujemna, gdy energia płynie do sieci (wskaźnik robi się zielony) | brak |
+| `max` | Moc na końcu wskaźnika, kW (jak `max` w `pv`) | 10 |
+| `today`, `month` | Energia dziś i w tym miesiącu, kWh | brak |
+| `exported` | Energia oddana do sieci, kWh | brak |
+| `price` | Ile wart jest jeden kWh oddany do sieci; razem z `exported` pokazuje wartość | brak |
+| `currency` | Pisana po wartości, do 8 znaków, bez `%` | `zł` |
+| `title` | Nazwa u góry | `Licznik energii` |
+
+## Alarm: `alarm`
+
+Strefy alarmu i ich stan (uzbrojona, rozbrojona, alarm), stan całości i ostatnie naruszenie. Tylko do podglądu: z tego widgetu niczego się nie uzbraja ani nie rozbraja.
+
+```lua
+local CLU = 'CLU212345678'
+
+Dashboard.new('dom'):section('Bezpieczeństwo', 'shield')
+  :widget('devices.alarm', 'alarm', 'Alarm', {
+      zones = { 'Parter', 'Piętro', 'Garaż' },
+      zone1 = Wire.variable(CLU, 'strefa_parter'),
+      zone2 = Wire.variable(CLU, 'strefa_pietro'),
+      zone3 = Wire.variable(CLU, 'strefa_garaz'),
+      last  = Wire.variable(CLU, 'ostatnie_naruszenie'),
+  })
+:build()
+```
+
+| Opcja | Co to jest | Domyślnie |
+|-------|------------|-----------|
+| `zones` | Nazwy stref, od 1 do 8 (wymagana) | |
+| `zone1` ... `zone8` | Stan każdej strefy: `'armed'`, `'disarmed'`, `'alarm'`, albo true/false, albo 0 (rozbrojona), 1 (uzbrojona), 2 (alarm) | brak |
+| `last` | Ostatnie naruszenie, jako tekst | brak |
+| `title` | Nazwa u góry | `Alarm` |
+
+## Brama: `gate`
+
+Brama garażowa, która zwija się do góry, albo brama przesuwna, która odjeżdża w bok, według stanu albo pozycji, strzałka w czasie ruchu, jak długo jest otwarta oraz otwórz, stop i zamknij.
+
+```lua
+local CLU = 'CLU212345678'
+
+Dashboard.new('dom'):section('Garaż', 'car-front')
+  :widget('devices.gate', 'garaz', 'Brama', {
+      title     = 'Brama garażowa',
+      state     = Wire.variable(CLU, 'brama_stan'),
+      opened_at = Wire.variable(CLU, 'brama_otwarta_od'),
+  }, {
+      actions = {
+          open  = Wire.script(CLU, 'brama_otworz'),
+          stop  = Wire.script(CLU, 'brama_stop'),
+          close = Wire.script(CLU, 'brama_zamknij'),
+      },
+      remote = { confirm = true },
+  })
+:build()
+```
+
+| Opcja | Co to jest | Domyślnie |
+|-------|------------|-----------|
+| `kind` | `'garage'` (brama w górę) albo `'sliding'` (przesuwna) | `'garage'` |
+| `state` | `'open'`, `'opening'`, `'closed'`, `'closing'` albo `'stopped'` | brak |
+| `position` | Od 0 (zamknięta) do 100 (otwarta); rysowana zamiast tej ze stanu | brak |
+| `opened_at` | Kiedy się otworzyła, jako `os.time()`: pokazuje „otwarta od N min”, dopóki się nie zamknie | brak |
+| `title` | Nazwa u góry | `Brama` |
+
+| Akcja | Wartość |
+|-------|---------|
+| `open`, `stop`, `close` | brak |
+
+Brama porusza czymś ciężkim: przykład pyta przed każdym stuknięciem (`remote = { confirm = true }`), a `:auth('pin')` na dashboardzie dodaje PIN. Stuknięcia w rysowanym widgecie nie umieją jeszcze wymagać przytrzymania; gdy bramę trzeba otwierać przytrzymaniem, użyj wbudowanego w vclu `section:gate` z `opts.hold`.
+
+## Odtwarzacz: `player`
+
+Okładka, tytuł i wykonawca, źródło i strefa, poprzedni, odtwarzaj/pauza i następny oraz pokrętło głośności, które kręcisz, przeciągając wokół niego. Przykład używa pluginu [musiccast](../musiccast/); każdy odtwarzacz działa przez Twoje funkcje.
+
+```lua
+local salon = Plugin.getPlugin('@vclu/musiccast'):create({ id = 'salon', ip = '192.168.1.50' })
+local function track() return salon:getTrack() or {} end
+
+Dashboard.new('dom'):section('Salon', 'house')
+  :widget('devices.player', 'muzyka', 'Muzyka', {
+      playing = function() return salon:getState().playback end,
+      track   = function() return track().title end,
+      artist  = function() return track().artist end,
+      source  = function() return salon:getInput() end,
+      volume  = function() return salon:getVolume() end,
+      cover   = 'media:salon',
+  }, {
+      actions = {
+          play_pause = function(v)
+              if v == true then salon:play() elseif v == false then salon:pause() end
+          end,
+          next       = function() salon:next() end,
+          prev       = function() salon:previous() end,
+          set_volume = function(v)
+              v = tonumber(v)
+              if v then salon:setVolume(math.max(0, math.min(100, math.floor(v + 0.5)))) end
+          end,
+      },
+  })
+:build()
+```
+
+| Opcja | Co to jest | Domyślnie |
+|-------|------------|-----------|
+| `playing` | Włączony, gdy gra (`'play'` liczy się jako włączony, `'pause'` i `'stop'` jako wyłączony) | brak |
+| `track`, `artist` | Teksty | brak |
+| `cover` | Obrazek z biblioteki obrazków vclu jako `'media:<nazwa>'`; adres obrazka w sieci nie jest pokazywany | brak |
+| `volume` | Głośność, od 0 do `volume_max` | brak |
+| `volume_max` | Najwyższa głośność, 1-1000 | 100 |
+| `source`, `zone` | Teksty: źródło pod wykonawcą, strefa u góry | brak |
+| `title` | Nazwa u góry | `Muzyka` |
+
+| Akcja | Wartość |
+|-------|---------|
+| `play_pause` | Z opcją `playing`: `false`, gdy gra (pauza), `true`, gdy nie gra (odtwarzaj), nic (`nil`) przed pierwszym odczytem. Bez `playing`: nic, więc Twoja funkcja przełącza |
+| `next`, `prev` | brak |
+| `set_volume` | Od 0 do `volume_max`, jak przekręcono. Twoja funkcja ją zaokrągla i ogranicza |
+
 ## Błędy
 
 Opcja złego typu, np. `max = 'cztery'`, brak wymaganej albo opcja, której widget nie ma, zatrzymuje moduł z numerem linii, jak każdy błąd w module. Wartość spoza zakresu (`max = 20`, tryb, którego urządzenie nie zna, malejący `setpoint_range`) nie zatrzymuje modułu: kafelek pokazuje błąd z nazwą opcji, a reszta dashboardu działa.
@@ -245,7 +455,7 @@ Odczyt jeszcze nieznany, np. zaraz po starcie, zanim CLU go przyśle, jest pokaz
 
 Nowe widgety urządzeń trafiają do tego pluginu, nie do samego vclu. `init.lua` ma dwie części:
 
-1. **Zestaw**: wspólne pomocniki wyglądu vclu. `header` (ikona i nazwa), `status` (stan po prawej stronie nagłówka), `reading` i `readings` (etykieta nad wartością, ułożone w siatkę), `button` (okrągły przycisk z ikoną albo znakiem, podświetlany zmienną), `pillButton`, `motionButtons` (w górę, stop, w dół), `slider`, `setpoint` (suwak między − i +), `levels` (segmenty biegów), `pills` (przyciski trybów), `chip` (znacznik), `fan` (kręcący się wentylator), `glyph` (kształty, których nie ma wśród ikon) i pomocniki wartości `num`, `on`, `on3` (nil przed pierwszym odczytem), `word`, `hint`. Używają tylko tokenów motywu (`$accent`, `$raised`, `$text2`, ...).
+1. **Zestaw**: wspólne pomocniki wyglądu vclu. `header` (ikona i nazwa), `status` (stan po prawej stronie nagłówka), `reading` i `readings` (etykieta nad wartością, ułożone w siatkę), `button` (okrągły przycisk z ikoną albo znakiem, podświetlany zmienną), `pillButton`, `motionButtons` (w górę, stop, w dół), `slider`, `setpoint` (suwak między − i +), `levels` (segmenty biegów), `pills` (przyciski trybów), `chip` (znacznik), `fan` (kręcący się wentylator), `node` i `stream` (przepływ energii), `glyph` (kształty, których nie ma wśród ikon: strzałki, odtwarzaj, pauza, nuta), i pomocniki wartości `num`, `on`, `on3` (nil przed pierwszym odczytem), `word`, `hint`. Używają tylko tokenów motywu (`$accent`, `$raised`, `$text2`, ...).
 2. **Jedna sekcja na urządzenie**, rejestrowana przez `device(nazwa, spec)`: `spec` jest taki jak w `plugin:widget` (`options`, `draw`, `values`, `actions`), plus `en`, czyli angielskie wersje tekstów urządzenia.
 
 Przy nowym urządzeniu:
@@ -255,6 +465,6 @@ Przy nowym urządzeniu:
 - `values` zamienia opcje na zmienne sceny przez `num`, `on` i `word`. Rzeczy podświetlane rysuj na stałym tle (`lit(key, when, "$accent", "$accent/00")`), bo zmienna jeszcze nieodczytana nie daje koloru.
 - Stuknięcie wysyła stały `arg` (tryb, krok); `arg` powiązany ze zmienną tylko dla stanu, np. włączony/wyłączony, i bez wartości, dopóki stan nie jest znany.
 - Każde stuknięcie i przeciągnięcie ma polski `label`; jego angielską wersję dopisz do `en`. Każda akcja ma w `actions` funkcję `hint(nazwa)`, więc postawiony widget działa, zanim użytkownik ją podepnie. Plugin nigdy sam nie działa na dom.
-- Scena ma 400 szerokości i najwyżej około 300 wysokości, a miejsca do stuknięcia co najmniej około 36 jednostek.
+- Scena ma 400 szerokości i najwyżej około 300 wysokości (lista, np. strefy alarmu, może urosnąć do 400), a miejsca do stuknięcia co najmniej około 36 jednostek.
 - Dopisz testy w `test.lua`: odrzucane opcje, regiony z akcjami, wartości i to, że każdy polski tekst ma angielski (robi to wspólne sprawdzenie `common`).
 - Używaj tylko tego, co słownik scen ma dziś (`docs/scene-contract.md` w vclu). Warstwy i `s:embed` nie są jeszcze dostępne.

@@ -404,14 +404,16 @@
       "id": "devices",
       "name": "Urządzenia",
       "version": "1.0.0",
-      "description": "Widgety urządzeń na dashboard: rekuperator, pompa ciepła, klimatyzator i roleta, w wyglądzie vclu; bez uprawnień",
+      "description": "Widgety urządzeń na dashboard: rekuperator, pompa ciepła, klimatyzator, roleta, fotowoltaika, ładowarka, licznik energii, alarm, brama i odtwarzacz, w wyglądzie vclu; bez uprawnień",
       "author": "vCLU",
       "path": "plugins/devices",
       "tags": [
         "dashboard",
         "widget",
         "hvac",
-        "cover"
+        "cover",
+        "energy",
+        "media"
       ],
       "category": "dashboards",
       "requires": {
