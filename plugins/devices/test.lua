@@ -129,7 +129,8 @@ check("recuperator: speed is required", reku.options.speed.required == true)
 local v = reku.values({ speed = "3", supply = 19.5, outdoor = "x", bypass = 1, filter = "on" })
 check("recuperator values", v.speed == 3 and v.supply == 19.5 and v.outdoor == nil and v.bypass == true and v.filter == true)
 v = reku.values({ speed = 0 / 0 })
-check("recuperator values: NaN is no reading, flags off", v.speed == nil and v.bypass == false and v.filter == false)
+check("recuperator values: NaN is no reading, flags not known yet", v.speed == nil and v.bypass == nil and v.filter == nil)
+check("recuperator values: flags off", reku.values({ speed = 1, bypass = 0, filter = false }).bypass == false)
 
 --------------------------------------------------------------------------------
 -- Heat pump
@@ -144,7 +145,7 @@ w, drawn = draw("heatpump", { mode = "heat", modes = { "heat", "dhw", "off" }, f
     running = true, compressor = 1, defrost = 0, power = 1800 })
 common("heatpump", w, drawn, "full")
 local acts = actionsOf(w)
-check("heatpump full: three mode pills and the set point (- slider +)", acts.set_mode == 3 and acts.set_temp == 3)
+check("heatpump full: three mode pills, the set point slider, - and +", acts.set_mode == 3 and acts.set_temp == 1 and acts.step_temp == 2)
 local args = {}
 for _, t in ipairs(w.taps) do if t.action == "set_mode" then args[#args + 1] = t.arg end end
 check("heatpump full: pills send the mapped modes in order", table.concat(args, ",") == "heat,dhw,off")
@@ -153,15 +154,15 @@ local slider
 for _, d in ipairs(w.drags) do slider = d end
 check("heatpump: set point 20..55 by 0.5", slider.range[1] == 20 and slider.range[2] == 55 and slider.step == 0.5)
 
--- +/- send the next value: a binding mapping the set point one step on, kept in the range
-local plus, minus
+-- - and + send a fixed step, never a value bound to the poll: the core takes only these two
+local steps = {}
 for _, t in ipairs(w.taps) do
-    if t.action == "set_temp" and t.label == "Zwiększ nastawę" then plus = t.arg end
-    if t.action == "set_temp" and t.label == "Zmniejsz nastawę" then minus = t.arg end
+    if t.action == "step_temp" then steps[#steps + 1] = t.arg end
 end
-check("heatpump: + is setpoint + step up to the top", plus and plus.bind == "setpoint" and plus.opts.range[1] == 20 and plus.opts.range[2] == 54.5
-    and plus.opts.to[1] == 20.5 and plus.opts.to[2] == 55)
-check("heatpump: - is setpoint - step down to the bottom", minus and minus.opts.range[1] == 20.5 and minus.opts.to[1] == 20 and minus.opts.to[2] == 54.5)
+check("heatpump: - and + send -step and +step", #steps == 2 and steps[1] == -0.5 and steps[2] == 0.5)
+local boundArgs = 0
+for _, t in ipairs(w.taps) do if type(t.arg) == "table" then boundArgs = boundArgs + 1 end end
+check("heatpump: no tap sends a bound value", boundArgs == 0)
 
 w = draw("heatpump", { mode = "dhw" })
 check("heatpump: the mode without buttons is a reading", #w.taps == 0 and w.binds.mode)
@@ -196,14 +197,14 @@ w, drawn = draw("aircon", { on = false })
 common("aircon", w, drawn, "bare")
 check("aircon bare: only the power button", #w.taps == 1 and w.taps[1].action == "power" and #w.drags == 0)
 local power = w.taps[1]
-check("aircon: power sends the other state, on when unknown",
-    power.arg.bind == "on" and power.arg.opts.map[true] == false and power.arg.opts.map["else"] == true)
+check("aircon: power sends the other state, nothing while unknown",
+    power.arg.bind == "power" and power.arg.opts.map.on == false and power.arg.opts.map.off == true and power.arg.opts.map["else"] == nil)
 check("aircon: power is a switch for screen readers", power.state and power.state.bind == "on")
 
 w, drawn = draw("aircon", { on = true, mode = "cool", modes = { "cool", "heat", "dry", "fan", "auto" }, setpoint = 22, room = 25, fan = 2, fan_max = 4 })
 common("aircon", w, drawn, "full")
 acts = actionsOf(w)
-check("aircon full: power, five modes, set point, fan", acts.power == 1 and acts.set_mode == 5 and acts.set_temp == 3 and acts.set_fan == 1)
+check("aircon full: power, five modes, set point, fan", acts.power == 1 and acts.set_mode == 5 and acts.set_temp == 1 and acts.step_temp == 2 and acts.set_fan == 1)
 local fanDrag
 for _, d in ipairs(w.drags) do if d.action == "set_fan" then fanDrag = d end end
 check("aircon: fan 0 (auto) .. 4", fanDrag.range[1] == 0 and fanDrag.range[2] == 4)
@@ -215,7 +216,23 @@ check("aircon refused: a heat pump's mode", env.drawWidget("aircon", { on = 1, m
 
 v = ac.values({ on = 1, mode = "Cool", setpoint = "21.5", room = 24, fan = 0 })
 check("aircon values", v.on == true and v.mode == "cool" and v.setpoint == 21.5 and v.room == 24 and v.fan == 0)
-check("aircon values: off", ac.values({ on = 0 }).on == false)
+check("aircon values: off", ac.values({ on = 0 }).on == false and ac.values({ on = 0 }).power == "off")
+v = ac.values({ mode = "heat" })
+check("aircon values: before the first reading neither on nor off", v.on == nil and v.power == "unknown" and v.air == nil)
+v = ac.values({ on = true, mode = "heat" })
+check("aircon values: air in the mode's colour while on", v.power == "on" and v.air == "heat")
+check("aircon values: no air while off", ac.values({ on = false, mode = "cool" }).air == nil)
+w = draw("aircon", { on = true, mode = "cool" })
+local airElse = false
+local function airMaps(nodes)
+    for _, n in ipairs(nodes) do
+        local st = n.a and n.a.stroke
+        if type(st) == "table" and st.bind == "air" and st.opts.map["else"] ~= nil then airElse = true end
+        if n.children then airMaps(n.children) end
+    end
+end
+airMaps(env.drawn.nodes)
+check("aircon: the air has no else colour, so none is drawn before the first reading", not airElse)
 
 --------------------------------------------------------------------------------
 -- Roller blind
@@ -241,6 +258,20 @@ w = draw("roller", { position = 40 })
 check("roller: no tilt, no slat slider", #w.drags == 1)
 w = draw("roller", {}, { "position" })
 check("roller: an unread position still draws the drag", #w.drags == 1)
+-- the blind moves with a group's y inside a fixed clip: no reading leaves y at 0, closed
+local blindY
+local function findBlind(nodes)
+    for _, n in ipairs(nodes) do
+        if n.kind == "group" and n.a.clip then
+            for _, c in ipairs(n.children) do if c.kind == "group" then blindY = c.a.y end end
+        end
+        if n.children then findBlind(n.children) end
+    end
+end
+findBlind(env.drawn.nodes)
+check("roller: the blind is moved by y, closed (0) at no value", type(blindY) == "table" and blindY.bind == "position"
+    and blindY.opts.to[1] == 0 and blindY.opts.to[2] == -152)
+check("roller: the drag is a narrow handle, not the window", w.drags[1].area[3] <= 30)
 
 v = roller.values({ position = "55", state = 2, tilt = 90 })
 check("roller values", v.position == 55 and v.state == 2 and v.tilt == 90)

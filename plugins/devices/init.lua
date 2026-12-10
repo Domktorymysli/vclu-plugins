@@ -46,6 +46,8 @@ local EN = {
     ["Tryb"] = "Mode",
     ["Na zewnątrz"] = "Outdoor",
     ["Bieg %d"] = "Speed %d",
+    ["%d%%"] = "%d%%",
+    ["Moc"] = "Power",
 }
 
 -- Modes a device may offer: the pill's text and what a screen reader says
@@ -81,6 +83,12 @@ local function on(v)
     return v == true or (type(v) == "number" and v ~= 0) or v == "on"
 end
 
+-- On/off, but nil while there is no reading yet: a widget does not show off before it knows
+local function on3(v)
+    if v == nil then return nil end
+    return on(v)
+end
+
 -- A mode name as text, lower case
 local function word(v)
     if type(v) ~= "string" then return nil end
@@ -95,8 +103,13 @@ local function hint(name)
 end
 
 -- The device's icon and its name, top left; right of it, room for a state
+local GLYPHS, glyph
 local function header(s, icon, title, titleW)
-    s:icon{ x = 26, y = 24, name = icon, size = 20, fill = "$accent" }
+    if GLYPHS[icon] then
+        glyph(s:group{ x = 26, y = 24 }, icon, "$accent", 0.9)
+    else
+        s:icon{ x = 26, y = 24, name = icon, size = 20, fill = "$accent" }
+    end
     s:text{ x = 44, y = 24, text = title, size = 15, weight = 600, align = "left", maxW = titleW or 200 }
 end
 
@@ -106,7 +119,7 @@ end
 
 -- A small label over a value; text is a binding (a format or a map)
 local function reading(s, x, y, label, text, w)
-    s:text{ x = x, y = y, text = label, size = 10, fill = "$text2", align = "left", maxW = w }
+    s:text{ x = x, y = y, text = label, size = 10.5, fill = "$text2", align = "left", maxW = w }
     s:text{ x = x, y = y + 18, text = text, size = 18, weight = 700, align = "left", maxW = w }
 end
 
@@ -124,16 +137,29 @@ local function readings(s, list, x, y, cols, colW, rowH)
     return math.ceil(i / cols)
 end
 
--- Strokes for buttons the icon set has none for, on a 24 grid around 0
-local GLYPHS = {
-    up = "M-6 3 L0 -3 L6 3",
-    down = "M-6 -3 L0 3 L6 -3",
-    plus = "M-6 0 H6 M0 -6 V6",
-    minus = "M-6 0 H6",
+-- Shapes the icon set has none of, on a 24 grid around 0: strokes, fills (fill) and dots (e)
+GLYPHS = {
+    up = { { d = "M-6 3 L0 -3 L6 3" } },
+    down = { { d = "M-6 -3 L0 3 L6 -3" } },
+    plus = { { d = "M-6 0 H6 M0 -6 V6" } },
+    minus = { { d = "M-6 0 H6" } },
 }
 
--- A colour while variable key equals when, another else. A variable not read yet gives
--- neither, so lit things are drawn over a constant base: "$accent/00" leaves the base.
+function glyph(g, name, ink, scale)
+    local gg = g:group{ scale = scale or 1 }
+    for _, part in ipairs(GLYPHS[name]) do
+        if part.e then
+            gg:ellipse{ cx = part.e[1], cy = part.e[2], rx = part.e[3], ry = part.e[4], fill = ink }
+        elseif part.fill then
+            gg:path{ d = part.d, fill = ink }
+        else
+            gg:path{ d = part.d, stroke = ink, sw = part.sw or 2.4, cap = "round" }
+        end
+    end
+end
+
+-- A colour while variable key equals when, another else (also while it is not read yet).
+-- Lit things are drawn over a constant base: "$accent/00" leaves the base.
 local function lit(key, when, onFill, offFill, tween)
     if not key then return offFill end
     return Draw.bind(key, { map = { [when] = onFill, ["else"] = offFill }, tween = tween })
@@ -152,29 +178,46 @@ local function button(s, t)
     elseif t.glyph == "stop" then
         g:rect{ x = -r * 0.28, y = -r * 0.28, w = r * 0.56, h = r * 0.56, r = 1.5, fill = ink }
     else
-        g:group{ scale = r / 18 }:path{ d = GLYPHS[t.glyph], stroke = ink, sw = 2.4, cap = "round" }
+        glyph(g, t.glyph, ink, r / 18)
     end
+end
+
+-- A pill with text: t = { x, y, w, h, action, arg, label, state, text, size, key, when }
+local function pillButton(s, t)
+    s:group{ x = t.x, y = t.y, press = 0.94, tap = { action = t.action, arg = t.arg, label = t.label, state = t.state, area = { 0, 0, t.w, t.h } } }
+        :rect{ w = t.w, h = t.h, r = t.h / 2, fill = "$raised" }
+        :rect{ w = t.w, h = t.h, r = t.h / 2, fill = lit(t.key, t.when, "$accent", "$accent/00", 200) }
+        :text{ x = t.w / 2, y = t.h / 2, text = t.text, size = t.size or 12, weight = 600, maxW = t.w - 6,
+            fill = lit(t.key, t.when, "$onAccent", "$text") }
+end
+
+-- Up, stop and down around cx; up and down lit while variable key is up or down
+local function motionButtons(s, cx, y, key, up, down, labels)
+    button(s, { x = cx - 60, y = y, r = 20, glyph = "up", action = "open", label = labels[1], key = key, when = up })
+    button(s, { x = cx, y = y, r = 20, glyph = "stop", action = "stop", label = labels[2] })
+    button(s, { x = cx + 60, y = y, r = 20, glyph = "down", action = "close", label = labels[3], key = key, when = down })
 end
 
 -- A slider: title and value over a track; dragging or tapping it sends action with the value
 local function slider(s, t)
-    s:text{ x = t.x, y = t.y - 18, text = t.title, size = 10, fill = "$text2", align = "left", maxW = t.w / 2 }
+    s:text{ x = t.x, y = t.y - 18, text = t.title, size = 10.5, fill = "$text2", align = "left", maxW = t.w / 2 }
     s:text{ x = t.x + t.w, y = t.y - 18, text = Draw.bind(t.key, { format = t.fmt }), size = 13, weight = 700, align = "right" }
     local at = Draw.bind(t.key, { range = { t.min, t.max }, to = { 0, t.w }, tween = 150 })
     local g = s:group{ x = t.x, y = t.y, drag = { bind = t.key, action = t.action, axis = "x", track = { 0, t.w },
         range = { t.min, t.max }, step = t.step, label = t.label, value = t.fmt, area = { -10, -16, t.w + 20, 32 } } }
     g:rect{ y = -3, w = t.w, h = 6, r = 3, fill = "$dim" }
-    g:rect{ y = -3, w = at, h = 6, r = 3, fill = "$accent" }
-    g:group{ x = at }:ellipse{ rx = 9, ry = 9, fill = "$text", stroke = "$surface", sw = 2 }
+    g:rect{ y = -3, w = at, h = 6, r = 3, fill = Draw.bind(t.key, { range = { t.min, t.max }, colors = { "$accent", "$accent" } }) }
+    -- the knob only once the value is known
+    local known = Draw.bind(t.key, { range = { t.min, t.max }, colors = { "$text", "$text" } })
+    g:group{ x = at }:ellipse{ rx = 9, ry = 9, fill = known, sw = 2,
+        stroke = Draw.bind(t.key, { range = { t.min, t.max }, colors = { "$surface", "$surface" } }) }
 end
 
--- A set point: the slider between - and +; the buttons send the next value, kept in the range
+-- A set point: the slider between - and +; the buttons send stepAction with -step or +step
 local function setpoint(s, t)
     local lo, hi, step = t.min, t.max, t.step
-    button(s, { x = t.x + 16, y = t.y, r = 16, glyph = "minus", action = t.action, label = "Zmniejsz nastawę",
-        arg = Draw.bind(t.key, { range = { lo + step, hi }, to = { lo, hi - step } }) })
-    button(s, { x = t.x + t.w - 16, y = t.y, r = 16, glyph = "plus", action = t.action, label = "Zwiększ nastawę",
-        arg = Draw.bind(t.key, { range = { lo, hi - step }, to = { lo + step, hi } }) })
+    button(s, { x = t.x + 16, y = t.y, r = 16, glyph = "minus", action = t.stepAction, label = "Zmniejsz nastawę", arg = -step })
+    button(s, { x = t.x + t.w - 16, y = t.y, r = 16, glyph = "plus", action = t.stepAction, label = "Zwiększ nastawę", arg = step })
     slider(s, { x = t.x + 46, y = t.y, w = t.w - 92, key = t.key, action = t.action, min = lo, max = hi, step = step,
         title = t.title or "Nastawa", label = t.label, fmt = t.fmt or TEMP })
 end
@@ -213,12 +256,8 @@ local function pills(s, t)
     local gap = 6
     local pw = (t.w - gap * (n - 1)) / n
     for i, m in ipairs(t.list) do
-        s:group{ x = t.x + (i - 1) * (pw + gap), y = t.y, press = 0.94,
-                tap = { action = t.action, arg = m, label = MODES[m][2], state = lit(t.key, m, true, false), area = { 0, 0, pw, t.h } } }
-            :rect{ w = pw, h = t.h, r = t.h / 2, fill = "$raised" }
-            :rect{ w = pw, h = t.h, r = t.h / 2, fill = lit(t.key, m, "$accent", "$accent/00", 200) }
-            :text{ x = pw / 2, y = t.h / 2, text = MODES[m][1], size = n > 4 and 11 or 12, weight = 600, maxW = pw - 6,
-                fill = lit(t.key, m, "$onAccent", "$text") }
+        pillButton(s, { x = t.x + (i - 1) * (pw + gap), y = t.y, w = pw, h = t.h, action = t.action, arg = m,
+            label = MODES[m][2], state = lit(t.key, m, true, false), text = MODES[m][1], size = n > 4 and 11 or 12, key = t.key, when = m })
     end
 end
 
@@ -231,16 +270,18 @@ local function modeText(list)
     return Draw.bind("mode", { map = map })
 end
 
--- A flag that shows while its variable is true
+-- A flag that shows while its variable is true; every colour is bound, so nothing shows
+-- before the first reading
 local function chip(s, x, y, w, key, text, tone, icon)
-    local g = s:group{ x = x, y = y, opacity = Draw.bind(key, { map = { [true] = 1, ["else"] = 0 }, tween = 300 }) }
-    g:rect{ w = w, h = 22, r = 11, fill = tone .. "/22", stroke = tone, sw = 1 }
+    local function c(col) return lit(key, true, col, tone .. "/00", 300) end
+    local g = s:group{ x = x, y = y }
+    g:rect{ w = w, h = 22, r = 11, fill = c(tone .. "/22"), stroke = c(tone), sw = 1 }
     if icon then
         g:group{ x = 13, y = 11, behave = { type = "pulse", scale = { 1, 1.15 }, period = 1.4 } }
-            :icon{ name = icon, size = 13, fill = tone }
-        g:text{ x = 24, y = 11, text = text, size = 10.5, weight = 600, fill = tone, align = "left", maxW = w - 30 }
+            :icon{ name = icon, size = 13, fill = c(tone) }
+        g:text{ x = 24, y = 11, text = text, size = 10.5, weight = 600, fill = c(tone), align = "left", maxW = w - 30 }
     else
-        g:text{ x = w / 2, y = 11, text = text, size = 10.5, weight = 600, fill = tone, maxW = w - 12 }
+        g:text{ x = w / 2, y = 11, text = text, size = 10.5, weight = 600, fill = c(tone), maxW = w - 12 }
     end
 end
 
@@ -352,7 +393,7 @@ device("recuperator", {
         return {
             speed = num(o.speed),
             outdoor = num(o.outdoor), supply = num(o.supply), extract = num(o.extract), exhaust = num(o.exhaust),
-            bypass = on(o.bypass), filter = on(o.filter),
+            bypass = on3(o.bypass), filter = on3(o.filter),
         }
     end,
 
@@ -428,7 +469,7 @@ device("heatpump", {
 
         local y = math.max(152, 50 + rows * 46 + 6)
         if has("setpoint") then
-            setpoint(s, { x = 16, y = y + 30, w = W - 32, key = "setpoint", action = "set_temp",
+            setpoint(s, { x = 16, y = y + 30, w = W - 32, key = "setpoint", action = "set_temp", stepAction = "step_temp",
                 min = o.setpoint_range[1], max = o.setpoint_range[2], step = o.step,
                 title = "Nastawa wody", label = "Pompa ciepła, nastawa wody" })
             y = y + 52
@@ -455,7 +496,7 @@ device("heatpump", {
         }
     end,
 
-    actions = { set_mode = hint("set_mode"), set_temp = hint("set_temp") },
+    actions = { set_mode = hint("set_mode"), set_temp = hint("set_temp"), step_temp = hint("step_temp") },
 
     en = {
         ["Pompa ciepła"] = "Heat pump",
@@ -498,20 +539,25 @@ device("aircon", {
 
         header(s, "thermo", o.title, 180)
         if has("mode") and #modes == 0 then status(s, modeText(AIRCON_MODES), W - 54) end
+        -- sends the state to switch to; nothing (nil) before the first reading
         button(s, { x = W - 28, y = 26, r = 16, icon = "power", action = "power", key = "on", when = true,
-            arg = Draw.bind("on", { map = { [true] = false, ["else"] = true } }), state = Draw.bind("on"),
-            label = Draw.bind("on", { map = { [true] = "Klimatyzator, włączony", ["else"] = "Klimatyzator, wyłączony" } }) })
+            arg = Draw.bind("power", { map = { on = false, off = true } }), state = Draw.bind("on"),
+            label = Draw.bind("power", { map = { on = "Klimatyzator, włączony", off = "Klimatyzator, wyłączony",
+                unknown = "Klimatyzator, włącz albo wyłącz" } }) })
 
         -- the indoor unit, air flowing out in the mode's colour while it is on
         s:rect{ x = 16, y = 48, w = 170, h = 42, r = 10, fill = "$surface2", stroke = "$border", sw = 1 }
         s:path{ d = "M30 80 H172", stroke = "$border", sw = 3, cap = "round" }
-        s:ellipse{ cx = 172, cy = 60, rx = 3, ry = 3, fill = lit("on", true, "$accent", "$dim") }
-        local air = has("mode") and Draw.bind("mode", { map = { heat = "$warn", ["else"] = "$accent" } }) or "$accent"
+        s:ellipse{ cx = 172, cy = 60, rx = 3, ry = 3, fill = "$dim" }
+        s:ellipse{ cx = 172, cy = 60, rx = 3, ry = 3, fill = lit("on", true, "$accent", "$accent/00") }
+        -- air: the mode while it is on, nothing while off or not read yet
+        -- (a map's else would also colour a variable that is not there)
+        local air = Draw.bind("air", { map = { heat = "$warn", cool = "$accent", dry = "$accent", fan = "$accent", auto = "$accent", on = "$accent" } })
         for i = 0, 3 do
             local x = 46 + i * 36
             s:path{ d = "M" .. x .. " 96 C" .. (x + 10) .. " 106 " .. (x - 10) .. " 118 " .. x .. " 130",
                 stroke = air, sw = 2, cap = "round",
-                flow = { dash = { 6, 8 }, idle = 0.5, speed = Draw.bind("on", { map = { [true] = 18, ["else"] = 0 } }) } }
+                flow = { dash = { 6, 8 }, speed = 18 } }
         end
 
         if has("setpoint") then
@@ -523,12 +569,12 @@ device("aircon", {
 
         local y = 140
         if has("setpoint") then
-            setpoint(s, { x = 16, y = y + 30, w = W - 32, key = "setpoint", action = "set_temp",
+            setpoint(s, { x = 16, y = y + 30, w = W - 32, key = "setpoint", action = "set_temp", stepAction = "step_temp",
                 min = o.setpoint_range[1], max = o.setpoint_range[2], step = o.step, label = "Klimatyzator, nastawa" })
             y = y + 52
         end
         if has("fan") then
-            s:text{ x = 16, y = y + 12, text = "Wentylator", size = 10, fill = "$text2", align = "left" }
+            s:text{ x = 16, y = y + 12, text = "Wentylator", size = 10.5, fill = "$text2", align = "left" }
             levels(s, { x = 16, y = y + 24, w = W - 32, h = 28, key = "fan", action = "set_fan", from = 0, to = fanMax,
                 names = { [0] = "Auto" }, label = "Klimatyzator, wentylator", fmt = "Bieg %d" })
             y = y + 58
@@ -541,15 +587,23 @@ device("aircon", {
     end,
 
     values = function(o)
-        return { on = on(o.on), mode = word(o.mode), setpoint = num(o.setpoint), room = num(o.room), fan = num(o.fan) }
+        local isOn = on3(o.on)
+        local mode = word(o.mode)
+        return {
+            on = isOn, mode = mode, setpoint = num(o.setpoint), room = num(o.room), fan = num(o.fan),
+            power = isOn == nil and "unknown" or (isOn and "on" or "off"),
+            air = isOn and (AIRCON_MODES[mode or ""] and mode or "on") or nil,
+        }
     end,
 
-    actions = { power = hint("power"), set_mode = hint("set_mode"), set_temp = hint("set_temp"), set_fan = hint("set_fan") },
+    actions = { power = hint("power"), set_mode = hint("set_mode"), set_temp = hint("set_temp"), step_temp = hint("step_temp"),
+        set_fan = hint("set_fan") },
 
     en = {
         ["Klimatyzator"] = "Air conditioner",
         ["Klimatyzator, włączony"] = "Air conditioner, on",
         ["Klimatyzator, wyłączony"] = "Air conditioner, off",
+        ["Klimatyzator, włącz albo wyłącz"] = "Air conditioner, switch on or off",
         ["Klimatyzator, nastawa"] = "Air conditioner, set point",
         ["Klimatyzator, wentylator"] = "Air conditioner, fan",
         ["%.1f°"] = "%.1f°",
@@ -575,44 +629,44 @@ device("roller", {
         local has = giver(o, given)
         header(s, "sun", o.title)
 
-        -- the window, its blind covering it from the top; dragging it sets the position
+        -- the window and its blind in a fixed clip; the blind moves up as it opens, so before
+        -- the first reading it is drawn closed
         local wx = 110
         local wy = 136
-        local win
-        if has("position") then
-            win = s:group{ x = wx, y = wy, drag = { bind = "position", action = "set_position", axis = "y", track = { -76, 76 },
-                range = { 100, 0 }, step = 1, label = "Roleta, otwarcie", value = "%d%%", area = { -86, -84, 172, 168 } } }
-        else
-            win = s:group{ x = wx, y = wy }
-        end
+        local win = s:group{ x = wx, y = wy }
         win:rect{ x = -86, y = -84, w = 172, h = 168, r = 6, fill = "$raised", stroke = "$border", sw = 1 }
         win:rect{ x = -78, y = -76, w = 156, h = 152, fill = { linear = { 0, -76, 0, 76 }, stops = { { 0, "$accent/40" }, { 1, "$accent/10" } } } }
         win:path{ d = "M-78 0 H78 M0 -76 V76", stroke = "$raised", sw = 4 }
-        local cover = has("position") and Draw.bind("position", { range = { 0, 100 }, to = { 152, 0 }, tween = 250 }) or 60
-        local slats = win:group{ clip = { kind = "rect", x = -78, y = -76, w = 156, h = cover } }
-        slats:rect{ x = -78, y = -76, w = 156, h = 152, fill = "$surface2" }
+        local up = has("position") and Draw.bind("position", { range = { 0, 100 }, to = { 0, -152 }, tween = 250 }) or -92
+        local blind = win:group{ clip = { kind = "rect", x = -78, y = -76, w = 156, h = 152 } }:group{ y = up }
+        blind:rect{ x = -78, y = -76, w = 156, h = 152, fill = "$surface2" }
         local d = {}
         for y = -70, 76, 8 do d[#d + 1] = "M-78 " .. y .. " H78" end
-        slats:path{ d = table.concat(d, " "), stroke = "$border",
+        blind:path{ d = table.concat(d, " "), stroke = "$border",
             sw = has("tilt") and Draw.bind("tilt", { range = { 0, 90 }, to = { 1.2, 5 }, tween = 250 }) or 1.5 }
-        local bar = has("position") and Draw.bind("position", { range = { 0, 100 }, to = { 72, -80 }, tween = 250 }) or -20
-        -- a position not read yet draws no bottom bar
-        local barFill = has("position") and Draw.bind("position", { range = { 0, 100 }, colors = { "$text2", "$text2" } }) or "$text2"
-        win:rect{ x = -80, y = bar, w = 160, h = 6, r = 2, fill = barFill }
+        blind:rect{ x = -78, y = 70, w = 156, h = 6, r = 2, fill = "$text2" }
         win:rect{ x = -88, y = -92, w = 176, h = 12, r = 4, fill = "$dim" }
 
+        -- a narrow handle beside the window sets the position, so the page still scrolls over the window
+        if has("position") then
+            local h = s:group{ x = wx + 104, y = wy, drag = { bind = "position", action = "set_position", axis = "y", track = { -76, 76 },
+                range = { 100, 0 }, step = 1, label = "Roleta, otwarcie", value = "%d%%", area = { -14, -84, 28, 168 } } }
+            h:rect{ x = -2, y = -76, w = 4, h = 152, r = 2, fill = "$dim" }
+            h:group{ y = Draw.bind("position", { range = { 0, 100 }, to = { 76, -76 }, tween = 250 }) }
+                :rect{ x = -9, y = -6, w = 18, h = 12, r = 4, sw = 1.5,
+                    stroke = Draw.bind("position", { range = { 0, 100 }, colors = { "$surface", "$surface" } }),
+                    fill = Draw.bind("position", { range = { 0, 100 }, colors = { "$text", "$text" } }) }
+        end
+
         -- the position and the buttons; a button is lit while the blind moves its way
-        local cx = 300
+        local cx = 310
         if has("position") then
             s:text{ x = cx, y = 66, text = Draw.bind("position", { format = "%d%%" }), size = 30, weight = 700 }
             s:text{ x = cx, y = 92, text = "Otwarcie", size = 11, fill = "$text2" }
         end
-        local key = has("state") and "state" or nil
-        button(s, { x = cx - 54, y = 134, r = 20, glyph = "up", action = "open", label = "Podnieś roletę", key = key, when = 1 })
-        button(s, { x = cx, y = 134, r = 20, glyph = "stop", action = "stop", label = "Zatrzymaj roletę" })
-        button(s, { x = cx + 54, y = 134, r = 20, glyph = "down", action = "close", label = "Opuść roletę", key = key, when = 2 })
+        motionButtons(s, cx, 134, has("state") and "state" or nil, 1, 2, { "Podnieś roletę", "Zatrzymaj roletę", "Opuść roletę" })
         if has("tilt") then
-            slider(s, { x = 222, y = 204, w = 162, key = "tilt", action = "set_tilt", min = 0, max = 90, step = 5,
+            slider(s, { x = 248, y = 204, w = 136, key = "tilt", action = "set_tilt", min = 0, max = 90, step = 5,
                 title = "Lamele", label = "Roleta, nachylenie lamel", fmt = "%d°" })
         end
         s:size(W, 232)
@@ -636,7 +690,6 @@ device("roller", {
         ["Opuść roletę"] = "Lower the blind",
         ["Lamele"] = "Slats",
         ["Roleta, nachylenie lamel"] = "Blind, slat tilt",
-        ["%d%%"] = "%d%%",
         ["%d°"] = "%d°",
     },
 })
