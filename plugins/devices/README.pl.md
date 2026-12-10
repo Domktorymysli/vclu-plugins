@@ -245,7 +245,7 @@ Odczyt jeszcze nieznany, np. zaraz po starcie, zanim CLU go przyśle, jest pokaz
 
 Nowe widgety urządzeń trafiają do tego pluginu, nie do samego vclu. `init.lua` ma dwie części:
 
-1. **Zestaw**: wspólne pomocniki wyglądu vclu. `header` (ikona i nazwa), `status` (stan po prawej stronie nagłówka), `reading` i `readings` (etykieta nad wartością, ułożone w siatkę), `button` (okrągły przycisk z ikoną albo znakiem, podświetlany zmienną), `pillButton`, `motionButtons` (w górę, stop, w dół), `slider`, `setpoint` (suwak między − i +), `levels` (segmenty biegów), `pills` (przyciski trybów), `chip` (znacznik), `fan` (kręcący się wentylator) `glyph` (kształty, których nie ma wśród ikon) i pomocniki wartości `num`, `on`, `on3` (nil przed pierwszym odczytem), `word`, `hint`. Używają tylko tokenów motywu (`$accent`, `$raised`, `$text2`, ...).
+1. **Zestaw**: wspólne pomocniki wyglądu vclu. `header` (ikona i nazwa), `status` (stan po prawej stronie nagłówka), `reading` i `readings` (etykieta nad wartością, ułożone w siatkę), `button` (okrągły przycisk z ikoną albo znakiem, podświetlany zmienną), `pillButton`, `motionButtons` (w górę, stop, w dół), `slider`, `setpoint` (suwak między − i +), `levels` (segmenty biegów), `pills` (przyciski trybów), `chip` (znacznik), `fan` (kręcący się wentylator), `glyph` (kształty, których nie ma wśród ikon) i pomocniki wartości `num`, `on`, `on3` (nil przed pierwszym odczytem), `word`, `hint`. Używają tylko tokenów motywu (`$accent`, `$raised`, `$text2`, ...).
 2. **Jedna sekcja na urządzenie**, rejestrowana przez `device(nazwa, spec)`: `spec` jest taki jak w `plugin:widget` (`options`, `draw`, `values`, `actions`), plus `en`, czyli angielskie wersje tekstów urządzenia.
 
 Przy nowym urządzeniu:
