@@ -5,7 +5,7 @@
   "description": "Oficjalne pluginy dla Virtual CLU",
   "author": "Domktorymysli",
   "url": "https://github.com/Domktorymysli/vclu-plugins",
-  "updated": "2026-12-10T23:36:00Z",
+  "updated": "2026-12-10T23:36:17Z",
   "plugins": [
     {
       "id": "weather",
@@ -403,7 +403,7 @@
     {
       "id": "devices",
       "name": "Urządzenia",
-      "version": "1.0.0",
+      "version": "1.1.0",
       "description": "Widgety urządzeń na dashboard: rekuperator, pompa ciepła, klimatyzator, roleta, fotowoltaika, ładowarka, licznik energii, alarm, brama i odtwarzacz, w wyglądzie vclu; bez uprawnień",
       "author": "vCLU",
       "path": "plugins/devices",
@@ -419,12 +419,12 @@
       "requires": {
         "vclu": ">=1.15.0"
       },
-      "tag": "devices-v1.0.0",
+      "tag": "devices-v1.1.0",
       "sha256": {
-        "plugin.json": "8a1c6c642befb24c53ea01a183d2a974c82ffab35f61b68ae72e492f78eb355a",
-        "init.lua": "981d2434ce4352d2ca748b473d8c706c1312139b5b63ca3fa4e82f8706bbaee2",
-        "README.md": "842579a163b814df36774dc36400f7eeb041f53df646b142ea2e43d69a1575c3",
-        "README.pl.md": "23da352aef29315ce161555fc8b108713c1d97f9b7f64746fa1e97342eb822bd"
+        "plugin.json": "e6f5cad9a5b2f4cd0e112a4b95a246dba94a53ec32782290305d4d0328dc613d",
+        "init.lua": "571651e6d71d8870a928adc1b591bb25ba4cb567566c2540c4b6e1238d05411f",
+        "README.md": "97349c425b75a6f5f5847c6fc63ab0bf1d7db2e6b5026801f16df894c478676e",
+        "README.pl.md": "05546bbee4df71f36d2a958f782e61eb79f30fb3e3685b11ed813fdf099b516a"
       }
     }
   ]
