@@ -794,6 +794,18 @@ calling the function. `"confirm": true` marks an action that cannot be undone: a
 only after the user agreed, and plugin code cannot turn that off. `plugin:action` with a name
 `plugin.json` does not declare raises an error.
 
+Voice asks for a required param it did not hear. An optional one worth asking for anyway says
+`"ask": true` (at most 3 per action; vclu 1.15 or newer, so `"requires": { "vclu": ">=1.15.0" }`): voice asks for it once,
+in its first question, and an answer without it leaves it out. Voice asks with the description
+up to its first comma, so the part after the comma says what happens without it:
+
+```json
+"params": {
+  "item": { "type": "string", "required": true, "description": { "pl": "co kupić", "en": "what to buy" } },
+  "shop": { "type": "string", "ask": true, "description": { "pl": "w którym sklepie, bez tego w dowolnym", "en": "which shop, any without it" } }
+}
+```
+
 ### Type Coercion
 
 Safe type conversion with defaults.

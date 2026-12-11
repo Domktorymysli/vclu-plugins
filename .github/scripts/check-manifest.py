@@ -151,12 +151,18 @@ def check_actions(actions, errors):
                 errors.append(f"{pw}: a name is a letter, then letters, digits and _; the param an object")
                 continue
             for k in p:
-                if k not in ("type", "description", "required"):
+                if k not in ("type", "description", "required", "ask"):
                     errors.append(f"{pw}.{k}: unknown to vclu")
+            if "ask" in p and type(p["ask"]) is not bool:
+                errors.append(f"{pw}.ask: true or false")
+            elif p.get("ask") and p.get("required"):
+                errors.append(f"{pw}.ask: only for a param that is not required")
             if p.get("type") not in ("string", "number", "boolean"):
                 errors.append(f'{pw}.type: "string", "number" or "boolean"')
             if "description" in p and text(p["description"], 500):
                 errors.append(f"{pw}.description: {text(p['description'], 500)}")
+        if sum(1 for p in params.values() if isinstance(p, dict) and p.get("ask") is True) > 3:
+            errors.append(f"{where}.params: at most 3 with ask")
 
 
 def main(path):
