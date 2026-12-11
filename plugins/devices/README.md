@@ -458,7 +458,7 @@ Dashboard.new('dom'):section('Salon', 'house')
 
 | Option | What it is | Default |
 |--------|------------|---------|
-| `timezone` | The zone: a name such as `'Europe/Warsaw'`, `'Europe/London'`, `'America/New_York'`, `'Asia/Tokyo'`, or an offset `'UTC+2'`, `'UTC-3:30'`. The clock knows the main zones of Europe, the United States and Canada with their summer time, and a few without one (an unknown name shows an error on the tile); another place is given by its offset, which does not follow summer time | vclu's zone |
+| `timezone` | The zone: a name such as `'Europe/Warsaw'`, `'Europe/London'`, `'America/New_York'`, `'Asia/Tokyo'`, or an offset `'UTC+2'`, `'UTC-3:30'`. The clock knows the main zones of Europe, the United States, Toronto and Vancouver with their summer time, and a few without one (an unknown name shows an error on the tile); another place is given by its offset, which does not follow summer time | vclu's zone |
 | `numbers` | Digits on the face: `'quarters'` (12, 3, 6, 9) or `'all'` | none |
 | `date` | `true`: the weekday and day in a window | `false` |
 | `title` | A name under the centre, e.g. a city | none |

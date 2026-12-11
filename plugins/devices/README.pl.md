@@ -458,7 +458,7 @@ Dashboard.new('dom'):section('Salon', 'house')
 
 | Opcja | Co to jest | Domyślnie |
 |-------|------------|-----------|
-| `timezone` | Strefa: nazwa, np. `'Europe/Warsaw'`, `'Europe/London'`, `'America/New_York'`, `'Asia/Tokyo'`, albo przesunięcie `'UTC+2'`, `'UTC-3:30'`. Zegar zna główne strefy Europy, Stanów Zjednoczonych i Kanady z czasem letnim i kilka stref bez niego (nieznana nazwa to błąd na kafelku); inne miejsce podaj przesunięciem, które nie zmienia się z czasem letnim | strefa vclu |
+| `timezone` | Strefa: nazwa, np. `'Europe/Warsaw'`, `'Europe/London'`, `'America/New_York'`, `'Asia/Tokyo'`, albo przesunięcie `'UTC+2'`, `'UTC-3:30'`. Zegar zna główne strefy Europy, Stanów Zjednoczonych, Toronto i Vancouver z czasem letnim i kilka stref bez niego (nieznana nazwa to błąd na kafelku); inne miejsce podaj przesunięciem, które nie zmienia się z czasem letnim | strefa vclu |
 | `numbers` | Cyfry na tarczy: `'quarters'` (12, 3, 6, 9) albo `'all'` | brak |
 | `date` | `true`: dzień tygodnia i dzień miesiąca w okienku | `false` |
 | `title` | Nazwa pod środkiem, np. miasto | brak |
