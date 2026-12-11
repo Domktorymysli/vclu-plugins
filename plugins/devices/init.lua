@@ -21,8 +21,8 @@
 
 local plugin = Plugin:new("devices", {
     name = "Urządzenia",
-    version = "1.1.0",
-    description = "Dashboard widgets for home devices: heat recovery, heat pump, air conditioner, roller blind, PV, EV charger, energy meter, alarm, gate, media player"
+    version = "1.2.0",
+    description = "Dashboard widgets for home devices: heat recovery, heat pump, air conditioner, roller blind, PV, EV charger, energy meter, alarm, gate, media player, clock"
 })
 -- plugin:widget came with vclu 1.15
 if type(plugin.widget) ~= "function" then
@@ -1280,6 +1280,197 @@ device("player", {
         ["Odtwarzaj"] = "Play",
         ["Odtwarzaj albo pauza"] = "Play or pause",
         ["Głośność"] = "Volume",
+        ["%d"] = "%d",
+    },
+})
+
+--------------------------------------------------------------------------------
+-- CLOCK: an analog clock in the house's zone or one given
+--------------------------------------------------------------------------------
+
+-- Zones by name: { standard offset in hours, summer time rule (eu, us or none) }
+local ZONES = {}
+local function zones(rule, off, names)
+    for name in names:gmatch("%S+") do ZONES[name] = { off, rule } end
+end
+zones("eu", 0, "Europe/London Europe/Dublin Europe/Lisbon Atlantic/Canary")
+zones("eu", 1, "Europe/Warsaw Europe/Berlin Europe/Paris Europe/Madrid Europe/Rome Europe/Amsterdam Europe/Brussels "
+    .. "Europe/Vienna Europe/Prague Europe/Bratislava Europe/Budapest Europe/Copenhagen Europe/Oslo Europe/Stockholm "
+    .. "Europe/Zurich Europe/Luxembourg Europe/Ljubljana Europe/Zagreb Europe/Belgrade")
+zones("eu", 2, "Europe/Helsinki Europe/Kyiv Europe/Kiev Europe/Riga Europe/Tallinn Europe/Vilnius Europe/Athens "
+    .. "Europe/Bucharest Europe/Sofia")
+zones("us", -5, "America/New_York America/Toronto")
+zones("us", -6, "America/Chicago")
+zones("us", -7, "America/Denver")
+zones("us", -8, "America/Los_Angeles America/Vancouver")
+zones("us", -9, "America/Anchorage")
+zones("none", 0, "UTC Etc/UTC")
+zones("none", 2, "Africa/Johannesburg")
+zones("none", 3, "Europe/Moscow Europe/Istanbul Europe/Minsk")
+zones("none", 4, "Asia/Dubai")
+zones("none", 5.5, "Asia/Kolkata")
+zones("none", 7, "Asia/Bangkok")
+zones("none", 8, "Asia/Shanghai Asia/Singapore Asia/Hong_Kong")
+zones("none", 9, "Asia/Tokyo Asia/Seoul")
+zones("none", -3, "America/Sao_Paulo")
+zones("none", -7, "America/Phoenix")
+zones("none", -10, "Pacific/Honolulu")
+
+-- Days since 1970-01-01 of a date, and back (proleptic Gregorian)
+local function daysOf(y, m, d)
+    if m <= 2 then y = y - 1 end
+    local era = math.floor(y / 400)
+    local yoe = y - era * 400
+    local doy = math.floor((153 * (m > 2 and m - 3 or m + 9) + 2) / 5) + d - 1
+    return era * 146097 + yoe * 365 + math.floor(yoe / 4) - math.floor(yoe / 100) + doy - 719468
+end
+
+local function civil(days)
+    local z = days + 719468
+    local era = math.floor(z / 146097)
+    local doe = z - era * 146097
+    local yoe = math.floor((doe - math.floor(doe / 1460) + math.floor(doe / 36524) - math.floor(doe / 146096)) / 365)
+    local doy = doe - (365 * yoe + math.floor(yoe / 4) - math.floor(yoe / 100))
+    local mp = math.floor((5 * doy + 2) / 153)
+    local m = mp < 10 and mp + 3 or mp - 9
+    return yoe + era * 400 + (m <= 2 and 1 or 0), m, doy - math.floor((153 * mp + 2) / 5) + 1
+end
+
+-- 1 Monday .. 7 Sunday
+local function weekday(days) return (days + 3) % 7 + 1 end
+
+-- The day of the n-th Sunday of a month; n = -1 the last one
+local function sunday(y, m, n)
+    if n < 0 then
+        local last = (m == 12 and daysOf(y + 1, 1, 1) or daysOf(y, m + 1, 1)) - 1
+        return last - weekday(last) % 7
+    end
+    local first = daysOf(y, m, 1)
+    return first + (7 - weekday(first)) % 7 + 7 * (n - 1)
+end
+
+-- "UTC", "UTC+2", "UTC-3:30": the offset in hours; nil for another text
+local function fixedOffset(name)
+    if name == "UTC" then return 0 end
+    local sign, h, mm = name:match("^UTC([%+%-])(%d%d?)$")
+    if not sign then sign, h, mm = name:match("^UTC([%+%-])(%d%d?):(%d%d)$") end
+    if not sign then return nil end
+    local off = tonumber(h) + (tonumber(mm) or 0) / 60
+    if off > 14 or (tonumber(mm) or 0) >= 60 then return nil end
+    return sign == "-" and -off or off
+end
+
+local function zoneKnown(name) return ZONES[name] ~= nil or fixedOffset(name) ~= nil end
+
+-- The zone's offset in seconds at utc (Unix seconds)
+local function zoneOffset(name, utc)
+    local fixed = fixedOffset(name)
+    if fixed then return fixed * 3600 end
+    local z = ZONES[name]
+    local off = z[1] * 3600
+    local y = civil(math.floor(utc / 86400))
+    local from, to
+    if z[2] == "eu" then
+        -- last Sunday of March to last Sunday of October, 01:00 UTC
+        from, to = sunday(y, 3, -1) * 86400 + 3600, sunday(y, 10, -1) * 86400 + 3600
+    elseif z[2] == "us" then
+        -- second Sunday of March to first Sunday of November, 02:00 local time
+        from, to = sunday(y, 3, 2) * 86400 + 7200 - off, sunday(y, 11, 1) * 86400 + 3600 - off
+    end
+    if from and utc >= from and utc < to then off = off + 3600 end
+    return off
+end
+
+-- Local time in seconds since 1970-01-01 00:00 of the zone (the house's without one)
+local function clockTime(name)
+    local utc, off = os.time(), 0
+    if datetime and datetime.now then
+        local now = datetime.now()
+        utc, off = now.timestamp, now.tzOffset or 0
+    end
+    local house = datetime and datetime.timezone and datetime.timezone() or ""
+    if name and name ~= "" and name ~= house then off = zoneOffset(name, utc) end
+    return utc + off
+end
+
+local WEEKDAYS = { "pn", "wt", "śr", "cz", "pt", "sb", "nd" }
+
+device("clock", {
+    options = {
+        timezone = { type = "string" },                -- e.g. 'Europe/Warsaw'; without it the house's
+        numbers = { type = "string" },                 -- 'quarters' (12, 3, 6, 9) or 'all'
+        title = { type = "string" },                   -- under the centre, e.g. a city
+        date = { type = "bool", default = false },     -- weekday and day in a window
+    },
+
+    draw = function(s, o)
+        if o.timezone ~= nil and o.timezone ~= "" and not zoneKnown(o.timezone) then
+            error("timezone: " .. o.timezone .. " is not a zone the clock knows; give one such as 'Europe/Warsaw' or 'UTC+2'", 0)
+        end
+        if o.numbers == "" then o.numbers = nil end
+        if o.numbers ~= nil and o.numbers ~= "quarters" and o.numbers ~= "all" then
+            error("numbers is 'quarters' (12, 3, 6, 9) or 'all'", 0)
+        end
+        local R = 124
+        local f = s:group{ x = W / 2, y = 140 }
+        f:ellipse{ rx = R, ry = R, fill = "$surface2", stroke = "$border", sw = 1.5 }
+
+        local minor, major = {}, {}
+        for i = 0, 59 do
+            local a = math.rad(i * 6)
+            local dx, dy = math.sin(a), -math.cos(a)
+            local inner = i % 5 == 0 and R - 22 or R - 14
+            local list = i % 5 == 0 and major or minor
+            list[#list + 1] = string.format("M%.2f %.2f L%.2f %.2f", dx * (R - 9), dy * (R - 9), dx * inner, dy * inner)
+        end
+        f:path{ d = table.concat(minor, " "), stroke = "$text2", sw = 1.2, cap = "round" }
+        f:path{ d = table.concat(major, " "), stroke = "$text", sw = 3, cap = "round" }
+
+        if o.numbers then
+            for h = 1, 12 do
+                if o.numbers == "all" or h % 3 == 0 then
+                    local a = math.rad(h * 30)
+                    f:text{ x = math.sin(a) * (R - 38), y = -math.cos(a) * (R - 38), text = tostring(h), size = 17, weight = 600 }
+                end
+            end
+        end
+        if o.date then
+            local g = f:group{ x = 26, y = 0 }
+            g:rect{ y = -11, w = 46, h = 22, r = 5, fill = "$raised", stroke = "$border", sw = 1 }
+            local map = {}
+            for i, d in ipairs(WEEKDAYS) do map[tostring(i)] = d end
+            g:text{ x = 14, y = 0, text = Draw.bind("wday", { map = map }), size = 10.5, weight = 600, fill = "$text2", maxW = 22 }
+            g:text{ x = 34, y = 0, text = Draw.bind("day", { format = "%d" }), size = 12, weight = 700, fill = "$text", maxW = 20 }
+        end
+        if o.title and o.title ~= "" then
+            f:text{ y = R * 0.42, text = o.title, size = 13, weight = 600, fill = "$text2", maxW = 140 }
+        end
+
+        -- hands: turned by the angles of each reading (a tween would spin them on a wrap or a return)
+        local function hand(key, len, tail, width)
+            f:group{ rotate = Draw.bind(key) }
+                :path{ d = string.format("M0 %d L0 %.1f", tail, -len), stroke = "$text", sw = width, cap = "round",
+                    show = Draw.bind("hands") }
+        end
+        hand("h", R * 0.52, 12, 7)
+        hand("m", R * 0.8, 16, 4.5)
+        f:ellipse{ rx = 6, ry = 6, fill = "$accent", stroke = "$surface2", sw = 2 }
+        s:size(W, 280)
+    end,
+
+    values = function(o)
+        local t = clockTime(o.timezone)
+        local v = { h = t % 43200 / 120, m = t % 3600 / 10, hands = true }
+        if o.date then
+            local days = math.floor(t / 86400)
+            local _, _, d = civil(days)
+            v.wday, v.day = weekday(days), d
+        end
+        return v
+    end,
+
+    en = {
+        ["pn"] = "Mon", ["wt"] = "Tue", ["śr"] = "Wed", ["cz"] = "Thu", ["pt"] = "Fri", ["sb"] = "Sat", ["nd"] = "Sun",
         ["%d"] = "%d",
     },
 })

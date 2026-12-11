@@ -1,6 +1,6 @@
 # Urządzenia
 
-Widgety urządzeń na dashboard, rysowane jako sceny w wyglądzie vclu: rekuperator, pompa ciepła, klimatyzator, roleta, fotowoltaika z magazynem, ładowarka samochodu, licznik energii, strefy alarmu, brama i odtwarzacz. Każdy widget rysuje to, co mu podasz, a resztę pomija. Sam niczego nie przełącza: każdy przycisk, suwak i pokrętło wywołuje Twoją funkcję z `opts.actions`. Plugin nie ma konfiguracji w panelu i nie potrzebuje uprawnień.
+Widgety urządzeń na dashboard, rysowane jako sceny w wyglądzie vclu: rekuperator, pompa ciepła, klimatyzator, roleta, fotowoltaika z magazynem, ładowarka samochodu, licznik energii, strefy alarmu, brama, odtwarzacz i zegar. Każdy widget rysuje to, co mu podasz, a resztę pomija. Sam niczego nie przełącza: każdy przycisk, suwak i pokrętło wywołuje Twoją funkcję z `opts.actions`. Plugin nie ma konfiguracji w panelu i nie potrzebuje uprawnień.
 
 Wymaga vclu 1.15 lub nowszego. [English](README.md)
 
@@ -444,6 +444,26 @@ Dashboard.new('dom'):section('Salon', 'house')
 | `play_pause` | Z opcją `playing`: `false`, gdy gra (pauza), `true`, gdy nie gra (odtwarzaj), nic (`nil`) przed pierwszym odczytem. Bez `playing`: nic, więc Twoja funkcja przełącza |
 | `next`, `prev` | brak |
 | `set_volume` | Od 0 do `volume_max`, jak przekręcono. Twoja funkcja ją zaokrągla i ogranicza |
+
+## Zegar: `clock`
+
+Zegar ze wskazówkami: tarcza z kreskami godzin i minut, wskazówka godzinowa i minutowa, a jeśli chcesz, cyfry, dzień tygodnia i dzień miesiąca w okienku i nazwa pod środkiem, np. miasto. Pokazuje czas w strefie vclu (`datetime.setTimezone` w `modules/init.lua`) albo w tej, którą podasz. Nie ma akcji i niczego nie czyta z domu.
+
+```lua
+Dashboard.new('dom'):section('Salon', 'house')
+  :widget('devices.clock', 'zegar', 'Zegar', { numbers = 'quarters', date = true })
+  :widget('devices.clock', 'nowy_jork', 'Nowy Jork', { timezone = 'America/New_York', title = 'Nowy Jork' })
+:build()
+```
+
+| Opcja | Co to jest | Domyślnie |
+|-------|------------|-----------|
+| `timezone` | Strefa: nazwa, np. `'Europe/Warsaw'`, `'Europe/London'`, `'America/New_York'`, `'Asia/Tokyo'`, albo przesunięcie `'UTC+2'`, `'UTC-3:30'`. Zegar zna główne strefy Europy, Stanów Zjednoczonych i Kanady z czasem letnim i kilka stref bez niego (nieznana nazwa to błąd na kafelku); inne miejsce podaj przesunięciem, które nie zmienia się z czasem letnim | strefa vclu |
+| `numbers` | Cyfry na tarczy: `'quarters'` (12, 3, 6, 9) albo `'all'` | brak |
+| `date` | `true`: dzień tygodnia i dzień miesiąca w okienku | `false` |
+| `title` | Nazwa pod środkiem, np. miasto | brak |
+
+Wskazówki przesuwają się przy każdym odczycie dashboardu (domyślnie co 2 sekundy), minutowa o jedną piątą stopnia, więc ruchu nie widać. Zegar jest dokładny co do minuty; nie ma sekundnika.
 
 ## Błędy
 
