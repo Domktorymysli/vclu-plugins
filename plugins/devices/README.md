@@ -1,6 +1,6 @@
 # Devices
 
-Dashboard widgets for home devices, drawn as scenes in vclu's look: a heat recovery unit, a heat pump, an air conditioner, a roller blind, solar with a battery, an EV charger, an energy meter, alarm zones, a gate and a media player. Each widget draws what you give it and leaves out the rest. It never switches anything itself: every button, slider and knob calls your own function in `opts.actions`. The plugin has no configuration in the panel and needs no permissions.
+Dashboard widgets for home devices, drawn as scenes in vclu's look: a heat recovery unit, a heat pump, an air conditioner, a roller blind, solar with a battery, an EV charger, an energy meter, alarm zones, a gate, a media player and a clock. Each widget draws what you give it and leaves out the rest. It never switches anything itself: every button, slider and knob calls your own function in `opts.actions`. The plugin has no configuration in the panel and needs no permissions.
 
 Requires vclu 1.15 or newer. [Polski](README.pl.md)
 
@@ -444,6 +444,26 @@ Dashboard.new('dom'):section('Salon', 'house')
 | `play_pause` | With `playing` given: `false` while it plays (pause), `true` while it does not (play), nothing (`nil`) before the first reading. Without `playing`: nothing, so your function toggles |
 | `next`, `prev` | none |
 | `set_volume` | 0 to `volume_max`, as turned. Your function rounds and clamps it |
+
+## Clock: `clock`
+
+An analog clock: a face with hour and minute marks, the hour and minute hands, and if you want, digits, the weekday and day in a window and a name under the centre, e.g. a city. It shows the time in vclu's zone (`datetime.setTimezone` in `modules/init.lua`) or in the one you give. It has no actions and reads nothing from the house.
+
+```lua
+Dashboard.new('dom'):section('Salon', 'house')
+  :widget('devices.clock', 'zegar', 'Zegar', { numbers = 'quarters', date = true })
+  :widget('devices.clock', 'nowy_jork', 'Nowy Jork', { timezone = 'America/New_York', title = 'Nowy Jork' })
+:build()
+```
+
+| Option | What it is | Default |
+|--------|------------|---------|
+| `timezone` | The zone: a name such as `'Europe/Warsaw'`, `'Europe/London'`, `'America/New_York'`, `'Asia/Tokyo'`, or an offset `'UTC+2'`, `'UTC-3:30'`. The clock knows the main zones of Europe, the United States, Toronto and Vancouver with their summer time, and a few without one (an unknown name shows an error on the tile); another place is given by its offset, which does not follow summer time | vclu's zone |
+| `numbers` | Digits on the face: `'quarters'` (12, 3, 6, 9) or `'all'` | none |
+| `date` | `true`: the weekday and day in a window | `false` |
+| `title` | A name under the centre, e.g. a city | none |
+
+The hands move with every reading of the dashboard (every 2 seconds by default), the minute hand by a fifth of a degree, so the move is not seen. The clock is accurate to the minute; it has no second hand.
 
 ## Errors
 

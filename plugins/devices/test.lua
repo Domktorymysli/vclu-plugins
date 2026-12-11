@@ -17,7 +17,7 @@ local source = io.open(here .. "/init.lua"):read("a")
 check("no setmetatable", source:find("setmetatable%s*%(") == nil)
 check("no fixed colours: theme tokens only", source:find("[\"']#%x%x%x") == nil)
 
-local NAMES = { "recuperator", "heatpump", "aircon", "roller", "pv", "charger", "meter", "alarm", "gate", "player" }
+local NAMES = { "recuperator", "heatpump", "aircon", "roller", "pv", "charger", "meter", "alarm", "gate", "player", "clock" }
 for _, name in ipairs(NAMES) do
     check("defines " .. name, env.widgets[name] ~= nil)
 end
@@ -453,6 +453,126 @@ check("player values: paused", player.values({ playing = "pause" }).playing == f
 v = player.values({ track = "A" })
 check("player values: before the first reading neither playing nor paused", v.playing == nil and v.play == "unknown")
 check("player values: a cover outside the media library is none", player.values({ cover = "https://example.com/a.jpg" }).cover == nil)
+
+--------------------------------------------------------------------------------
+-- Clock
+
+local clock = env.widgets.clock
+local function texts(nodes, out)
+    out = out or {}
+    for _, n in ipairs(nodes) do
+        if n.kind == "text" and type(n.a.text) == "string" then out[#out + 1] = n.a.text end
+        if n.children then texts(n.children, out) end
+    end
+    return out
+end
+local function hands(nodes, out)
+    out = out or {}
+    for _, n in ipairs(nodes) do
+        if n.kind == "group" and type(n.a.rotate) == "table" then out[n.a.rotate.bind] = n end
+        if n.children then hands(n.children, out) end
+    end
+    return out
+end
+
+w, drawn = draw("clock", {})
+check("clock: draws with nothing", w ~= nil, drawn)
+common("clock", w, drawn, "bare")
+check("clock bare: only a view, no taps or drags", #w.taps == 0 and #w.drags == 0 and next(clock.actions or {}) == nil)
+check("clock bare: no digits, no date", #texts(env.drawn.nodes) == 0 and not w.binds.wday and not w.binds.day)
+local hs = hands(env.drawn.nodes)
+check("clock: hour and minute hands turned by h and m without a tween, no second hand",
+    hs.h and hs.m and hs.h.a.rotate.opts == nil and hs.m.a.rotate.opts == nil and not hs.s)
+check("clock: the hands show only with a reading",
+    hs.h.children[1].a.show.bind == "hands" and hs.m.children[1].a.show.bind == "hands")
+
+w, drawn = draw("clock", { numbers = "quarters", date = true, title = "Kraków", timezone = "Europe/Warsaw" })
+common("clock", w, drawn, "full", { ["Kraków"] = true })
+local tx = table.concat(texts(env.drawn.nodes), ",")
+check("clock full: 12, 3, 6, 9 and the title", tx == "3,6,9,12,Kraków", tx)
+check("clock full: weekday and day bound", w.binds.wday and w.binds.day)
+w = draw("clock", { numbers = "all" })
+check("clock: all twelve digits", #texts(env.drawn.nodes) == 12)
+check("clock: empty numbers and timezone are none", draw("clock", { numbers = "", timezone = "" }) ~= nil)
+
+for what, opts in pairs({ ["an unknown zone"] = { timezone = "Mars/Base" }, ["UTC+15"] = { timezone = "UTC+15" },
+        ["UTC+5:60"] = { timezone = "UTC+5:60" }, ["UTC+14:30"] = { timezone = "UTC+14:30" }, ["utc+2"] = { timezone = "utc+2" },
+        ["numbers 'some'"] = { numbers = "some" } }) do
+    local n, e = env.drawWidget("clock", opts)
+    local name = what:match("^numbers") and "numbers" or "timezone"
+    check("clock refused: " .. what, n == nil and tostring(e):find(name) ~= nil, e)
+end
+
+-- time from datetime as vclu gives it: the house's zone and its offset now
+local function at(utc, offset, house)
+    _G.datetime = {
+        now = function() return { timestamp = utc, tzOffset = offset } end,
+        timezone = function() return house or "" end,
+    }
+end
+-- the time the hands give, on 12 hours: the hour from h, the minute from m
+local function hm(v)
+    check("clock values: angles within a turn", v.h >= 0 and v.h < 360 and v.m >= 0 and v.m < 360)
+    return string.format("%02d:%02d", math.floor(v.h / 30 + 1e-9) % 12, math.floor(v.m / 6 + 1e-9))
+end
+
+at(1796992200, 3600, "Europe/Warsaw") -- 2026-12-11 12:30 UTC
+v = clock.values({})
+check("clock values: the house's time", hm(v) == "01:30" and v.hands == true and v.wday == nil, hm(v))
+check("clock values: the house's zone by name uses its offset", hm(clock.values({ timezone = "Europe/Warsaw" })) == "01:30")
+check("clock values: New York in winter", hm(clock.values({ timezone = "America/New_York" })) == "07:30")
+check("clock values: Tokyo", hm(clock.values({ timezone = "Asia/Tokyo" })) == "09:30")
+check("clock values: UTC+5:30", hm(clock.values({ timezone = "UTC+5:30" })) == "06:00")
+check("clock values: UTC-3", hm(clock.values({ timezone = "UTC-3" })) == "09:30")
+v = clock.values({ date = true })
+check("clock values: Friday the 11th", v.wday == 5 and v.day == 11, tostring(v.wday) .. " " .. tostring(v.day))
+check("clock values: the hour hand between the hours", math.abs(v.h - 45) < 1e-9 and math.abs(v.m - 180) < 1e-9)
+check("clock values: half an hour offset", math.abs(clock.values({ timezone = "UTC+5:30" }).h - 180) < 1e-9)
+w = draw("clock", { date = true })
+local wmap
+local function findWday(nodes)
+    for _, n in ipairs(nodes) do
+        if n.kind == "text" and type(n.a.text) == "table" and n.a.text.bind == "wday" then wmap = n.a.text.opts.map end
+        if n.children then findWday(n.children) end
+    end
+end
+findWday(env.drawn.nodes)
+check("clock: the weekday map takes values' wday", wmap and wmap[tostring(v.wday)] == "pt")
+
+at(1782901800, 0, "UTC") -- 2026-07-01 10:30 UTC
+check("clock values: Warsaw in summer from a house in UTC", hm(clock.values({ timezone = "Europe/Warsaw" })) == "00:30")
+check("clock values: Los Angeles in summer", hm(clock.values({ timezone = "America/Los_Angeles" })) == "03:30")
+check("clock values: Phoenix keeps winter time", hm(clock.values({ timezone = "America/Phoenix" })) == "03:30")
+
+-- summer time starts and ends on the hour
+at(1774746000 - 1, 0, "UTC") -- 2026-03-29 00:59:59 UTC
+check("clock values: Warsaw before summer time", hm(clock.values({ timezone = "Europe/Warsaw" })) == "01:59")
+at(1774746000, 0, "UTC")
+check("clock values: Warsaw at summer time", hm(clock.values({ timezone = "Europe/Warsaw" })) == "03:00")
+at(1792890000 - 1, 0, "UTC") -- 2026-10-25 00:59:59 UTC
+check("clock values: Warsaw before winter time", hm(clock.values({ timezone = "Europe/Warsaw" })) == "02:59")
+at(1792890000, 0, "UTC")
+check("clock values: Warsaw at winter time", hm(clock.values({ timezone = "Europe/Warsaw" })) == "02:00")
+at(1772953200 - 1, 0, "UTC") -- 2026-03-08 06:59:59 UTC
+check("clock values: New York before summer time", hm(clock.values({ timezone = "America/New_York" })) == "01:59")
+at(1772953200, 0, "UTC")
+check("clock values: New York at summer time", hm(clock.values({ timezone = "America/New_York" })) == "03:00")
+at(1793512800 - 1, 0, "UTC") -- 2026-11-01 05:59:59 UTC
+check("clock values: New York before winter time", hm(clock.values({ timezone = "America/New_York" })) == "01:59")
+at(1793512800, 0, "UTC")
+check("clock values: New York at winter time", hm(clock.values({ timezone = "America/New_York" })) == "01:00")
+
+at(1798759800, 3600, "Europe/Warsaw") -- 2026-12-31 23:30 UTC
+v = clock.values({ date = true })
+check("clock values: the new year in the zone", v.wday == 5 and v.day == 1 and hm(v) == "00:30")
+v = clock.values({ date = true, timezone = "UTC" })
+check("clock values: still Thursday the 31st in UTC", v.wday == 4 and v.day == 31)
+
+at(1796992200 + 1800 - 1, 3600, "Europe/Warsaw") -- 13:59:59
+v = clock.values({})
+check("clock values: just before the hour", hm(v) == "01:59" and v.m > 359 and v.hands == true)
+_G.datetime = nil
+check("clock values: without datetime, os.time", type(clock.values({}).m) == "number")
 
 --------------------------------------------------------------------------------
 -- Titles and actions nobody mapped

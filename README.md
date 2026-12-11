@@ -26,7 +26,7 @@ handle any number of them.
 | [musiccast](plugins/musiccast/) | Yamaha MusicCast receivers and speakers through their local API | factory |
 | [pse-rce](plugins/pse-rce/) | Polish market energy price (RCE) from PSE: today and tomorrow, what PV surplus is worth under net-billing | factory |
 | [aquarium](plugins/aquarium/) | An aquarium widget for dashboards: fish, light, aeration and heater tied to the house | widget |
-| [devices](plugins/devices/) | Dashboard widgets for home devices: heat recovery unit, heat pump, air conditioner, roller blind, solar, EV charger, energy meter, alarm zones, gate, media player | widget |
+| [devices](plugins/devices/) | Dashboard widgets for home devices: heat recovery unit, heat pump, air conditioner, roller blind, solar, EV charger, energy meter, alarm zones, gate, media player, analog clock | widget |
 | [tasmota-switch](plugins/tasmota-switch/) | Tasmota switches (Sonoff and others) over HTTP | factory ¹ |
 
 ¹ Not in `plugins.json` yet, so the panel does not list it.
