@@ -61,6 +61,18 @@ Każdy obiekt ma `onChange(fn(value, old))`, które zwraca funkcję do wypisania
 
 Komenda sama nie zmienia wartości. Wartość zmienia się, gdy boneIO zgłosi nowy stan, więc przekaźnik, który się nie przełączył, nie pokaże się jako przełączony.
 
+## Diagnoza
+
+Plugin pamięta, co ostatnio przyszło z boneIO, i na prośbę mówi, co jest nie tak. Wystarczy zapytać asystenta, np. „czemu przycisk w kuchni nie działa?”. Asystent wywoła akcję `diagnose` (trzeba ją zezwolić w ustawieniach pluginu). Pokazuje ona:
+
+- czy vclu jest połączone z brokerem i czy boneIO w ogóle się ogłosił;
+- sterowniki: online, od kiedy offline, ile razy się rozłączały, firmware i adres;
+- komendy, na które boneIO nie odpowiedział w ciągu 3 s, i komendy wysłane, gdy vclu nie było połączone z brokerem;
+- ostatnie wiadomości z każdego wejścia (po 10), także z wejść, których nie używa żaden moduł;
+- dla jednej encji (`entity`: id z boneIO albo nazwa) jej wartość i ostatnie wiadomości (z wejścia do 50). Encji, której nie używa żaden moduł, vclu zaczyna słuchać dopiero przy tym pytaniu.
+
+Gubienie kliknięć: naciśnij przycisk kilka razy i porównaj liczbę naciśnięć z historią wejścia. Historia jest tylko w pamięci i zaczyna się od startu pluginu.
+
 ## Jeszcze nie
 
 - Lamele (tilt) żaluzji.

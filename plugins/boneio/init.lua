@@ -23,7 +23,7 @@
 
 local plugin = Plugin:new("boneio", {
     name = "boneIO",
-    version = "0.3.2",
+    version = "0.4.0",
     description = "boneIO Black controllers over MQTT"
 })
 -- an older vclu may not read "requires" in plugin.json: say what is missing instead of failing later
@@ -60,11 +60,66 @@ local last = {}      -- topic -> payload, the last one (a button's click is not 
 local subs = {}      -- "<serial>/<id>" -> { sig, offs }: the entity's topics on the broker
 local followed = {}  -- availability topic -> true
 
+-- Diagnostics: what boneIO sent lately and what it did not answer, in memory only
+local HISTORY = 20        -- messages kept per entity
+local INPUT_HISTORY = 50  -- per input: presses are what one counts
+local CONFIRM_MS = 3000   -- a command boneIO does not answer within this is unconfirmed
+local INPUTS = { event = true, binary_sensor = true }
+local diag = {}
+
+local function resetDiag()
+    diag = {
+        started = os.time(),
+        history = {},     -- "<serial>/<id>" -> { { t, v } }, oldest first
+        heard = {},       -- "<serial>/<id>" -> messages heard
+        seen = {},        -- serial -> time of its last message
+        info = {},        -- serial -> boneio/<serial>/discovery/device, decoded
+        drops = {},       -- serial -> { count, last }: went offline while vclu listened
+        offline = {},     -- serial -> since when
+        unconfirmed = {}, -- { t, entity, payload }, oldest first
+        pending = {},     -- "<serial>/<id>" -> commands still waiting for an answer
+    }
+end
+resetDiag()
+
+local function push(list, item, max)
+    list[#list + 1] = item
+    if #list > max then table.remove(list, 1) end
+end
+
 local function decode(payload)
     if type(payload) ~= "string" or payload:sub(1, 1) ~= "{" then return nil end
     local t = plugin:decodeJson(payload)
     if type(t) == "table" then return t end
     return nil
+end
+
+local function noteHeard(key, payload, json)
+    local cfg = catalog[key]
+    if not cfg then return end
+    diag.heard[key] = (diag.heard[key] or 0) + 1
+    diag.seen[cfg.serial] = os.time()
+    local v = json and json.event_type or payload
+    v = tostring(v)
+    if #v > 80 then v = v:sub(1, 80) .. "..." end
+    local h = diag.history[key] or {}
+    diag.history[key] = h
+    push(h, { t = os.time(), v = v }, INPUTS[cfg.component] and INPUT_HISTORY or HISTORY)
+end
+
+-- a command boneIO answers with a state; none within CONFIRM_MS is kept as unconfirmed
+-- (two quick commands want two answers)
+local function expectAnswer(key, payload)
+    diag.pending[key] = (diag.pending[key] or 0) + 1
+    local need, at = (diag.heard[key] or 0) + diag.pending[key], os.time()
+    local d = diag
+    plugin:setTimeout(CONFIRM_MS, function()
+        if d ~= diag then return end
+        diag.pending[key] = diag.pending[key] - 1
+        if (diag.heard[key] or 0) < need then
+            push(diag.unconfirmed, { t = at, entity = key, payload = tostring(payload) }, HISTORY)
+        end
+    end)
 end
 
 -- {{ value_json.field }} or {{ value_json.field | round(n) }}; nil without a template,
@@ -135,12 +190,19 @@ local function newObject(key)
             if not ok then plugin:log("warn", self._key .. ": onChange: " .. tostring(err)) end
         end
     end
-    local function send(topic, payload)
+    -- already: the entity is where the command takes it, and boneIO does not answer that
+    local function send(topic, payload, already)
         if not topic then
             plugin:log("warn", key .. ": boneIO takes no command here")
             return false
         end
-        return plugin:mqttPublish(topic, tostring(payload))
+        local ok = plugin:mqttPublish(topic, tostring(payload))
+        if not plugin:mqttConnected() then
+            push(diag.unconfirmed, { t = os.time(), entity = key, payload = tostring(payload), offline = true }, HISTORY)
+        elseif not already then
+            expectAnswer(key, payload)
+        end
+        return ok
     end
 
     -- on/off: light, switch, valve, group, schedule, virtual switch
@@ -165,19 +227,20 @@ local function newObject(key)
         p = tonumber(p)
         if not p then error("setPosition(p): p is 0 to 100", 2) end
         local cfg = catalog[self._key] or {}
-        send(cfg.set_position_topic, math.floor(math.max(0, math.min(100, p)) + 0.5))
+        p = math.floor(math.max(0, math.min(100, p)) + 0.5)
+        send(cfg.set_position_topic, p, self._value == p and self._movement == 0)
     end
     function obj:open()
         local cfg = catalog[self._key] or {}
-        send(cfg.command_topic, cfg.payload_open or "OPEN")
+        send(cfg.command_topic, cfg.payload_open or "OPEN", self._value == 100 and self._movement == 0)
     end
     function obj:close()
         local cfg = catalog[self._key] or {}
-        send(cfg.command_topic, cfg.payload_close or "CLOSE")
+        send(cfg.command_topic, cfg.payload_close or "CLOSE", self._value == 0 and self._movement == 0)
     end
     function obj:stop()
         local cfg = catalog[self._key] or {}
-        send(cfg.command_topic, cfg.payload_stop or "STOP")
+        send(cfg.command_topic, cfg.payload_stop or "STOP", self._movement == 0)
     end
     function obj:up() self:open() end
     function obj:down() self:close() end
@@ -336,13 +399,37 @@ local function decodeOnce(topic, payload)
     return d.json
 end
 
-local function keep(topic, payload) last[topic] = payload end
+local function keep(topic, payload)
+    local serial = topic:match("^" .. ROOT .. "/([^/]+)/state$")
+    if serial and payload ~= last[topic] then
+        if payload == "offline" then
+            diag.offline[serial] = os.time()
+            if last[topic] == "online" then
+                local d = diag.drops[serial] or { count = 0 }
+                d.count, d.last = d.count + 1, os.time()
+                diag.drops[serial] = d
+            end
+        else
+            diag.offline[serial] = nil
+        end
+    end
+    last[topic] = payload
+end
 
 -- An availability topic: its last payload, for isOnline
 local function follow(topic)
     if followed[topic] or not state.subscribed then return end
     local ok, err = pcall(plugin.mqttSubscribe, plugin, topic, keep)
     if ok then followed[topic] = true else plugin:log("warn", "MQTT " .. topic .. ": " .. tostring(err)) end
+end
+
+-- A controller: its state and what it says about itself (name, firmware, address)
+local function followController(serial)
+    follow(ROOT .. "/" .. serial .. "/state")
+    local topic = ROOT .. "/" .. serial .. "/discovery/device"
+    if followed[topic] or not state.subscribed then return end
+    local ok = pcall(plugin.mqttSubscribe, plugin, topic, function(_, payload) diag.info[serial] = decode(payload) end)
+    if ok then followed[topic] = true end
 end
 
 local function unsubscribe(key)
@@ -382,6 +469,7 @@ local function subscribeEntity(key)
             local json = decodeOnce(t, payload)
             -- a click is not kept: it would be replayed to an entity subscribed later
             if not (json and json.event_type) then last[t] = payload end
+            noteHeard(key, payload, json)
             fn(payload, json)
         end)
         if ok then
@@ -457,25 +545,29 @@ local function exposeTypeOf(cfg)
     return nil
 end
 
+local function nameOf(cfg)
+    local name = cfg.name
+    if type(name) ~= "string" or name == "" then
+        return cfg.deviceName or cfg.id
+    elseif cfg.manufacturer and cfg.manufacturer ~= "boneIO" and cfg.deviceName then
+        -- a Modbus device's entity: "Temperature" alone would be one of many
+        return cfg.deviceName .. " " .. name
+    end
+    return name
+end
+
 local function describe(key)
     local cfg = catalog[key]
     local t = exposeTypeOf(cfg)
     local readonly = nil
     if t == "number" and not cfg.command_topic then readonly = true end
-    local name = cfg.name
-    if type(name) ~= "string" or name == "" then
-        name = cfg.deviceName or cfg.id
-    elseif cfg.manufacturer and cfg.manufacturer ~= "boneIO" and cfg.deviceName then
-        -- a Modbus device's entity: "Temperature" alone would be one of many
-        name = cfg.deviceName .. " " .. name
-    end
     return {
         serial = cfg.serial,
         id = cfg.id,
         kind = cfg.component,
         type = t,
         path = "boneio." .. slug(cfg.serial .. "_" .. cfg.id),
-        name = name,
+        name = nameOf(cfg),
         device = cfg.deviceName,
         area = cfg.area,
         readonly = readonly,
@@ -535,7 +627,7 @@ function plugin:device(serial)
     end
     if not devices[serial] then
         devices[serial] = newDevice(serial)
-        follow(ROOT .. "/" .. serial .. "/state")
+        followController(serial)
     end
     return devices[serial]
 end
@@ -601,8 +693,10 @@ local function onDiscovery(topic, payload)
     end
     local known = catalog[key] ~= nil
     catalog[key] = entry
-    follow(ROOT .. "/" .. serial .. "/state")
+    followController(serial)
     subscribeEntity(key)
+    -- inputs are heard without a module, so diagnose shows their presses
+    if INPUTS[component] and not entities[key] then object(serial, id) end
     saveSoon()
     if not known and state.started then
         state.fresh = (state.fresh or 0) + 1
@@ -624,8 +718,11 @@ local function subscribe()
         local serials = {}
         for _, cfg in pairs(catalog) do serials[cfg.serial] = true end
         for serial in pairs(devices) do serials[serial] = true end
-        for serial in pairs(serials) do follow(ROOT .. "/" .. serial .. "/state") end
+        for serial in pairs(serials) do followController(serial) end
         for key in pairs(entities) do subscribeEntity(key) end
+        for key, cfg in pairs(catalog) do
+            if INPUTS[cfg.component] and not entities[key] then object(cfg.serial, cfg.id) end
+        end
     else
         plugin:log("warn", "MQTT: " .. tostring(err) .. "; is the MQTT client set up (Integrations → MQTT → Client)?")
     end
@@ -647,8 +744,138 @@ plugin:onCleanup(function()
     if state.saveTimer then plugin:clearTimer(state.saveTimer) save() end
     if state.freshTimer then plugin:clearTimer(state.freshTimer) state.freshTimer = nil end
     catalog, entities, devices, last, subs, followed, decoded = {}, {}, {}, {}, {}, {}, {}
+    resetDiag()
     state.subscribed, state.started = false, false
 end)
+
+--------------------------------------------------------------------------------
+-- Diagnosis: for an agent (MCP) or the panel, what boneIO sent and what went wrong
+--------------------------------------------------------------------------------
+
+local function when(t) return t and os.date("%Y-%m-%d %H:%M:%S", t) or nil end
+
+local function historyOf(key, n)
+    local out, h = {}, diag.history[key] or {}
+    for i = math.max(1, #h - (n or #h) + 1), #h do out[#out + 1] = when(h[i].t) .. " " .. h[i].v end
+    return out
+end
+
+local UPPER_PL = { ["Ą"] = "ą", ["Ć"] = "ć", ["Ę"] = "ę", ["Ł"] = "ł", ["Ń"] = "ń", ["Ó"] = "ó", ["Ś"] = "ś", ["Ź"] = "ź", ["Ż"] = "ż" }
+local function lowerPl(s)
+    local out = tostring(s):lower():gsub("\196[\132\134\152]", UPPER_PL):gsub("\197[\129\131\154\185\187]", UPPER_PL)
+    return (out:gsub("\195\147", UPPER_PL))
+end
+
+-- an entity by its boneIO id, "<serial>/<id>" or its name, case aside; looking subscribes nothing
+local function findEntity(q)
+    if catalog[q] then return q end
+    local lq, byName = lowerPl(q), nil
+    for _, key in ipairs(sortedKeys()) do
+        local cfg = catalog[key]
+        if cfg.id == q then return key end
+        if not byName and (lowerPl(cfg.name or "") == lq or lowerPl(nameOf(cfg)) == lq) then byName = key end
+    end
+    return byName
+end
+
+local function diagnose(params)
+    local problems = {}
+    local function problem(fmt, ...) problems[#problems + 1] = string.format(fmt, ...) end
+    local connected = plugin:mqttConnected()
+    if not connected then
+        problem("vclu nie jest połączone z brokerem MQTT: sprawdź Integracje → MQTT → Klient (adres, port, login i hasło)")
+    elseif next(catalog) == nil then
+        problem("vclu jest połączone z brokerem, ale żaden boneIO się nie ogłosił: boneIO musi publikować na ten sam broker, "
+            .. "z włączonym HA Discovery (prefiks homeassistant), a prefiks tematów w kliencie MQTT vclu musi być pusty")
+    end
+
+    local serials, controllers = {}, {}
+    for _, cfg in pairs(catalog) do serials[cfg.serial] = true end
+    for serial in pairs(devices) do serials[serial] = true end
+    local list = {}
+    for serial in pairs(serials) do list[#list + 1] = serial end
+    table.sort(list)
+    for _, serial in ipairs(list) do
+        local st, info, drops = last[ROOT .. "/" .. serial .. "/state"], diag.info[serial] or {}, diag.drops[serial]
+        if connected and st == "offline" then
+            problem("Sterownik %s jest offline od %s", serial, when(diag.offline[serial]))
+        elseif connected and st == nil then
+            problem("Sterownik %s nie zgłosił stanu (%s/%s/state) od startu pluginu", serial, ROOT, serial)
+        end
+        if drops then
+            problem("Sterownik %s rozłączał się od startu pluginu (rozłączenia: %d, ostatnie %s): sprawdź zasilanie i sieć sterownika",
+                serial, drops.count, when(drops.last))
+        end
+        controllers[#controllers + 1] = {
+            serial = serial,
+            name = info.name,
+            firmware = info.firmware,
+            ip = info.ip,
+            online = connected and st == "online",
+            offline_since = when(diag.offline[serial]),
+            disconnects = drops and drops.count or 0,
+            last_message = when(diag.seen[serial]),
+        }
+    end
+
+    local unconfirmed, lost = {}, 0
+    for _, u in ipairs(diag.unconfirmed) do
+        if u.offline then lost = lost + 1 end
+        unconfirmed[#unconfirmed + 1] = string.format("%s %s ← %s%s", when(u.t), u.entity, u.payload,
+            u.offline and " (bez połączenia z brokerem)" or "")
+    end
+    if #unconfirmed > lost then
+        problem("Komendy bez odpowiedzi boneIO w ciągu %d s: %d (ostatnia: %s): wyjście mogło się nie przełączyć albo sterownik nie odpowiada",
+            math.floor(CONFIRM_MS / 1000), #unconfirmed - lost, unconfirmed[#unconfirmed])
+    end
+    if lost > 0 then
+        problem("Komendy wysłane, gdy vclu nie miało połączenia z brokerem: %d; nie dotarły do boneIO "
+            .. "(na przykład komenda w module wysłana od razu przy starcie, zanim vclu połączy się z brokerem)", lost)
+    end
+
+    local out = {
+        since = when(diag.started),
+        connected = connected,
+        controllers = controllers,
+        problems = problems,
+        unconfirmed = unconfirmed,
+    }
+    local q = params and params.entity
+    if type(q) == "string" and q ~= "" then
+        local key = findEntity(q)
+        if not key then return nil, "nie ma encji boneIO „" .. q .. "”: podaj id z boneIO (np. salon_sufit) albo nazwę" end
+        local watched = entities[key] ~= nil
+        local e, obj = describe(key), entities[key]
+        if INPUTS[e.kind] and not diag.heard[key] then
+            problem("Z wejścia %s nie przyszła żadna wiadomość od %s: naciśnij je i sprawdź jeszcze raz; jeśli dalej nic, "
+                .. "boneIO nie wysyła z niego zdarzeń", e.id, when(diag.started))
+        end
+        out.entity = {
+            id = e.id, serial = e.serial, kind = e.kind, type = e.type, name = e.name, path = e.path,
+            value = obj and obj:getValue(),
+            online = obj and obj:isOnline(),
+            messages = diag.heard[key] or 0,
+            history = historyOf(key),
+        }
+        if not watched then
+            out.entity.note = "żaden moduł nie używa tej encji, więc vclu słucha jej dopiero od teraz: zapytaj jeszcze raz za chwilę"
+        end
+    else
+        local inputs = {}
+        for _, key in ipairs(sortedKeys()) do
+            local cfg = catalog[key]
+            if INPUTS[cfg.component] and diag.history[key] then
+                inputs[#inputs + 1] = { id = cfg.id, serial = cfg.serial, name = nameOf(cfg),
+                    messages = diag.heard[key], history = historyOf(key, 10) }
+            end
+        end
+        out.inputs = inputs
+    end
+    return out
+end
+plugin._diagnose = diagnose
+
+if type(plugin.action) == "function" then plugin:action("diagnose", diagnose) end
 
 --------------------------------------------------------------------------------
 -- Wizard step 2: what the controllers announced
