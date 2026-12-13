@@ -1,7 +1,7 @@
 {
   "id": "boneio",
   "name": "boneIO",
-  "version": "0.3.2",
+  "version": "0.4.0",
   "description": "boneIO Black controllers over MQTT: everything they announce (outputs, covers, inputs, buttons, sensors, Modbus, thermostats), with a wizard",
   "api": 2,
   "requires": {
@@ -22,6 +22,24 @@
       }
     }
   },
+  "actions": [
+    {
+      "name": "diagnose",
+      "description": {
+        "pl": "Diagnoza boneIO: połączenie z brokerem, stan sterowników (online, rozłączenia, firmware), komendy bez odpowiedzi i ostatnie wiadomości z wejść albo wybranej encji. Wykryte problemy są w problems. Żeby sprawdzić gubienie kliknięć, poproś użytkownika o kilka naciśnięć przycisku i porównaj ich liczbę z historią wejścia.",
+        "en": "boneIO diagnosis: the broker connection, the controllers (online, disconnects, firmware), commands boneIO did not answer and the latest messages from the inputs or one entity. Problems found are in problems. To check for lost clicks, ask the user to press a button a few times and compare with the input's history."
+      },
+      "params": {
+        "entity": {
+          "type": "string",
+          "description": {
+            "pl": "Opcjonalnie jedna encja: id z boneIO (np. przycisk_kuchnia) albo jej nazwa. Bez tego: wszystkie wejścia, po 10 ostatnich wiadomości.",
+            "en": "Optional, one entity: its boneIO id (e.g. przycisk_kuchnia) or its name. Without it: every input, its last 10 messages."
+          }
+        }
+      }
+    }
+  ],
   "author": "vCLU",
   "form": "form.json",
   "files": [
