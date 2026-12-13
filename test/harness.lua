@@ -43,9 +43,10 @@ end
 -- @param opts table optional { registers = function(reqOpts) -> table,
 --                                http = function(reqOpts) -> response,
 --                                dashboards = { id = name } as plugin.json "dashboards" declares,
---                                actions = { name = { params, confirm } } as plugin.json "actions" declares }
+--                                actions = { name = { params, confirm } } as plugin.json "actions" declares,
+--                                phone = { battery, speak, sms } answering plugin:phone() }
 -- @return table recorder with sensors, pollers, objects, emits, log, clobbered,
---         kv, dashboards, actions
+--         kv, dashboards, actions, phone
 function M.install(opts)
     opts = opts or {}
 
@@ -585,6 +586,25 @@ function M.install(opts)
         local ok, err = pcall(spec.draw, canvas(env.drawn.nodes), o, given)
         if not ok then return nil, tostring(err) end
         return env.drawn.nodes, o
+    end
+
+    -- The phone (vclu 1.16, permissions phone and sms): opts.phone = { battery = fn() -> info, err;
+    -- speak = fn(text) -> ok, err; sms = fn(number, text) -> ok, err }; answers at once, calls
+    -- recorded in env.phone. Without one every call answers "not available", as outside Termux.
+    env.phone = {}
+    local phoneFake = opts.phone or {}
+    local function phoneCall(op, cb, ...)
+        env.phone[#env.phone + 1] = { op = op, args = { ... } }
+        local a, b
+        if phoneFake[op] then a, b = phoneFake[op](...) else a, b = nil, "not available: not Termux" end
+        if cb then cb(a, b) end
+    end
+    function Plugin:phone()
+        return {
+            battery = function(_, cb) phoneCall("battery", cb) end,
+            speak = function(_, text, cb) phoneCall("speak", cb, text) end,
+            sms = function(_, number, text, cb) phoneCall("sms", cb, number, text) end
+        }
     end
 
     function Plugin:onInit(cb) self._init = cb end
