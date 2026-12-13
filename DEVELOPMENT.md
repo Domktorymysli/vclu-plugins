@@ -1169,6 +1169,8 @@ markup) goes into the install dialog; a wide permission needs it.
 | `"clu"` | CLU socket, cipher and reads; the user allows it in the panel | `why` (required) |
 | `"tftp"` | a TFTP client; the user allows it in the panel | `why` (required) |
 | `"serial"` | a serial port the user assigns | `why` (required) |
+| `"phone"` | `plugin:phone()`: battery and speech of the phone vclu runs on in Termux (vclu 1.16+); the user allows it in the panel | `why` (required) |
+| `"sms"` | `plugin:phone():sms()`: one number, up to 160 characters, 10 an hour (vclu 1.16+); the user allows it in the panel | `why` (required) |
 
 Ports: at most 8 per list, never one of another permission (1234 `clu`, 69 `tftp`, 502 `modbus`,
 1883 and 8883 `mqtt`). Hosts: at most 32. Topic filters: at most 32.

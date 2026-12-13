@@ -113,7 +113,7 @@ def check_perm(name, v, errors):
             if k in v:
                 if not isinstance(v[k], list) or len(v[k]) > 32 or not all(topic_filter(f) for f in v[k]):
                     errors.append(f"{where}.{k}: up to 32 topic filters (+ a whole level, # only at the end)")
-    elif name in ("clu", "tftp", "serial") and why is None:
+    elif name in ("clu", "tftp", "serial", "phone", "sms") and why is None:
         errors.append(f'{where}: {{"why": "..."}}: the user allows it in the panel and reads why')
 
 
@@ -182,7 +182,7 @@ def main(path):
         errors.append('"permissions": an object, {} for none')
         perms = {}
     for name, v in perms.items():
-        if name not in ("internet", "lan", "udp", "tcp", "mqtt", "modbus", "clu", "tftp", "serial"):
+        if name not in ("internet", "lan", "udp", "tcp", "mqtt", "modbus", "clu", "tftp", "serial", "phone", "sms"):
             errors.append(f"permissions.{name}: unknown to vclu")
         elif v not in (False, None):
             check_perm(name, v, errors)

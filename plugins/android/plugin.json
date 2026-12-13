@@ -1,0 +1,93 @@
+{
+  "id": "android",
+  "name": "Android",
+  "version": "0.1.0",
+  "description": "The phone vclu runs on in Termux: battery, charging, a power-loss signal, SMS and speech",
+  "api": 2,
+  "requires": {
+    "vclu": ">=1.16.0"
+  },
+  "permissions": {
+    "phone": {
+      "why": {
+        "pl": "Odczyt baterii i ładowania telefonu oraz mówienie na głos",
+        "en": "Reads the phone's battery and charging and speaks aloud"
+      }
+    },
+    "sms": {
+      "why": {
+        "pl": "Wysyła SMS-y, o które poprosi Twój moduł albo akcja (płatne u operatora, do 10 na godzinę)",
+        "en": "Sends the SMS your module or an action asks for (charged by the carrier, up to 10 an hour)"
+      }
+    }
+  },
+  "author": "vCLU",
+  "license": "MIT",
+  "files": [
+    "init.lua",
+    "README.md",
+    "README.pl.md"
+  ],
+  "docs": [
+    {
+      "title": "README",
+      "file": "README.md"
+    },
+    {
+      "title": "README (PL)",
+      "file": "README.pl.md"
+    }
+  ],
+  "tags": [
+    "android",
+    "termux",
+    "battery",
+    "sms",
+    "factory"
+  ],
+  "actions": [
+    {
+      "name": "sms",
+      "description": {
+        "pl": "Wyślij SMS z telefonu, na którym działa vclu. Jeden numer, tekst do 160 znaków. SMS kosztuje u operatora.",
+        "en": "Send an SMS from the phone vclu runs on. One number, text up to 160 characters. The carrier charges for it."
+      },
+      "params": {
+        "number": {
+          "type": "string",
+          "required": true,
+          "description": {
+            "pl": "Numer telefonu z kierunkowym, np. +48600100200",
+            "en": "The phone number with the country code, e.g. +48600100200"
+          }
+        },
+        "text": {
+          "type": "string",
+          "required": true,
+          "description": {
+            "pl": "Treść SMS-a",
+            "en": "The text of the SMS"
+          }
+        }
+      },
+      "confirm": true
+    },
+    {
+      "name": "speak",
+      "description": {
+        "pl": "Powiedz tekst na głos przez głośnik telefonu, na którym działa vclu",
+        "en": "Say a text aloud through the speaker of the phone vclu runs on"
+      },
+      "params": {
+        "text": {
+          "type": "string",
+          "required": true,
+          "description": {
+            "pl": "Co powiedzieć",
+            "en": "What to say"
+          }
+        }
+      }
+    }
+  ]
+}

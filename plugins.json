@@ -426,6 +426,24 @@
         "README.md": "d7338af7a68c86bf277f4ee85342cafafa869a08b32f90e366129a91dd653e43",
         "README.pl.md": "72ecb9d9e4dc4c771d0e051c2ed538f9bbb9ad7a5d1fd978f62eb94a38de9340"
       }
+    },
+    {
+      "id": "android",
+      "name": "Android",
+      "version": "0.1.0",
+      "description": "Telefon, na którym vclu działa w Termuksie: bateria, ładowanie, sygnał zaniku zasilania, SMS i mowa",
+      "author": "vCLU",
+      "path": "plugins/android",
+      "tags": [
+        "android",
+        "termux",
+        "battery",
+        "sms",
+        "factory"
+      ],
+      "requires": {
+        "vclu": ">=1.16.0"
+      }
     }
   ]
 }
