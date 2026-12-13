@@ -67,9 +67,9 @@ Plugin pamięta, co ostatnio przyszło z boneIO, i na prośbę mówi, co jest ni
 
 - czy vclu jest połączone z brokerem i czy boneIO w ogóle się ogłosił;
 - sterowniki: online, od kiedy offline, ile razy się rozłączały, firmware i adres;
-- komendy, na które boneIO nie odpowiedział w ciągu 3 s, i komendy wysłane, zanim vclu połączyło się z brokerem;
-- ostatnie wiadomości z każdego wejścia (po 50 na wejście), także z wejść, których nie używa żaden moduł;
-- dla jednej encji (`entity`: id z boneIO albo nazwa) jej wartość i ostatnie wiadomości.
+- komendy, na które boneIO nie odpowiedział w ciągu 3 s, i komendy wysłane, gdy vclu nie było połączone z brokerem;
+- ostatnie wiadomości z każdego wejścia (po 10), także z wejść, których nie używa żaden moduł;
+- dla jednej encji (`entity`: id z boneIO albo nazwa) jej wartość i ostatnie wiadomości (z wejścia do 50). Encji, której nie używa żaden moduł, vclu zaczyna słuchać dopiero przy tym pytaniu.
 
 Gubienie kliknięć: naciśnij przycisk kilka razy i porównaj liczbę naciśnięć z historią wejścia. Historia jest tylko w pamięci i zaczyna się od startu pluginu.
 

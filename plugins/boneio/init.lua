@@ -77,6 +77,7 @@ local function resetDiag()
         drops = {},       -- serial -> { count, last }: went offline while vclu listened
         offline = {},     -- serial -> since when
         unconfirmed = {}, -- { t, entity, payload }, oldest first
+        pending = {},     -- "<serial>/<id>" -> commands still waiting for an answer
     }
 end
 resetDiag()
@@ -107,11 +108,15 @@ local function noteHeard(key, payload, json)
 end
 
 -- a command boneIO answers with a state; none within CONFIRM_MS is kept as unconfirmed
+-- (two quick commands want two answers)
 local function expectAnswer(key, payload)
-    local before, at = diag.heard[key] or 0, os.time()
+    diag.pending[key] = (diag.pending[key] or 0) + 1
+    local need, at = (diag.heard[key] or 0) + diag.pending[key], os.time()
     local d = diag
     plugin:setTimeout(CONFIRM_MS, function()
-        if d == diag and (diag.heard[key] or 0) == before then
+        if d ~= diag then return end
+        diag.pending[key] = diag.pending[key] - 1
+        if (diag.heard[key] or 0) < need then
             push(diag.unconfirmed, { t = at, entity = key, payload = tostring(payload) }, HISTORY)
         end
     end)
@@ -540,25 +545,29 @@ local function exposeTypeOf(cfg)
     return nil
 end
 
+local function nameOf(cfg)
+    local name = cfg.name
+    if type(name) ~= "string" or name == "" then
+        return cfg.deviceName or cfg.id
+    elseif cfg.manufacturer and cfg.manufacturer ~= "boneIO" and cfg.deviceName then
+        -- a Modbus device's entity: "Temperature" alone would be one of many
+        return cfg.deviceName .. " " .. name
+    end
+    return name
+end
+
 local function describe(key)
     local cfg = catalog[key]
     local t = exposeTypeOf(cfg)
     local readonly = nil
     if t == "number" and not cfg.command_topic then readonly = true end
-    local name = cfg.name
-    if type(name) ~= "string" or name == "" then
-        name = cfg.deviceName or cfg.id
-    elseif cfg.manufacturer and cfg.manufacturer ~= "boneIO" and cfg.deviceName then
-        -- a Modbus device's entity: "Temperature" alone would be one of many
-        name = cfg.deviceName .. " " .. name
-    end
     return {
         serial = cfg.serial,
         id = cfg.id,
         kind = cfg.component,
         type = t,
         path = "boneio." .. slug(cfg.serial .. "_" .. cfg.id),
-        name = name,
+        name = nameOf(cfg),
         device = cfg.deviceName,
         area = cfg.area,
         readonly = readonly,
@@ -751,14 +760,20 @@ local function historyOf(key, n)
     return out
 end
 
--- an entity by its boneIO id, "<serial>/<id>" or its name, case aside
+local UPPER_PL = { ["Ą"] = "ą", ["Ć"] = "ć", ["Ę"] = "ę", ["Ł"] = "ł", ["Ń"] = "ń", ["Ó"] = "ó", ["Ś"] = "ś", ["Ź"] = "ź", ["Ż"] = "ż" }
+local function lowerPl(s)
+    local out = tostring(s):lower():gsub("\196[\132\134\152]", UPPER_PL):gsub("\197[\129\131\154\185\187]", UPPER_PL)
+    return (out:gsub("\195\147", UPPER_PL))
+end
+
+-- an entity by its boneIO id, "<serial>/<id>" or its name, case aside; looking subscribes nothing
 local function findEntity(q)
     if catalog[q] then return q end
-    local lq, byName = q:lower(), nil
+    local lq, byName = lowerPl(q), nil
     for _, key in ipairs(sortedKeys()) do
         local cfg = catalog[key]
         if cfg.id == q then return key end
-        if not byName and (tostring(cfg.name or ""):lower() == lq or describe(key).name:lower() == lq) then byName = key end
+        if not byName and (lowerPl(cfg.name or "") == lq or lowerPl(nameOf(cfg)) == lq) then byName = key end
     end
     return byName
 end
@@ -796,7 +811,7 @@ local function diagnose(params)
             name = info.name,
             firmware = info.firmware,
             ip = info.ip,
-            online = st == "online",
+            online = connected and st == "online",
             offline_since = when(diag.offline[serial]),
             disconnects = drops and drops.count or 0,
             last_message = when(diag.seen[serial]),
@@ -829,6 +844,7 @@ local function diagnose(params)
     if type(q) == "string" and q ~= "" then
         local key = findEntity(q)
         if not key then return nil, "nie ma encji boneIO „" .. q .. "”: podaj id z boneIO (np. salon_sufit) albo nazwę" end
+        local watched = entities[key] ~= nil
         local e, obj = describe(key), entities[key]
         if INPUTS[e.kind] and not diag.heard[key] then
             problem("Z wejścia %s nie przyszła żadna wiadomość od %s: naciśnij je i sprawdź jeszcze raz; jeśli dalej nic, "
@@ -841,12 +857,15 @@ local function diagnose(params)
             messages = diag.heard[key] or 0,
             history = historyOf(key),
         }
+        if not watched then
+            out.entity.note = "żaden moduł nie używa tej encji, więc vclu słucha jej dopiero od teraz: zapytaj jeszcze raz za chwilę"
+        end
     else
         local inputs = {}
         for _, key in ipairs(sortedKeys()) do
             local cfg = catalog[key]
             if INPUTS[cfg.component] and diag.history[key] then
-                inputs[#inputs + 1] = { id = cfg.id, serial = cfg.serial, name = describe(key).name,
+                inputs[#inputs + 1] = { id = cfg.id, serial = cfg.serial, name = nameOf(cfg),
                     messages = diag.heard[key], history = historyOf(key, 10) }
             end
         end

@@ -354,8 +354,22 @@ check("diagnose: one entity by its name", one and one.entity and one.entity.id =
 local quiet = env.callAction("diagnose", { entity = "przycisk_salon" })
 check("diagnose: an input nothing came from is a problem", quiet and quiet.entity.messages == 0
     and joined(quiet.problems):find("przycisk_salon", 1, true) ~= nil)
+local function subscribed()
+    local n = 0
+    for _ in pairs(env.subscriptions) do n = n + 1 end
+    return n
+end
+local before = subscribed()
 local none, noneErr = env.callAction("diagnose", { entity = "nie_ma" })
 check("diagnose: an unknown entity says so", none == nil and tostring(noneErr):find("nie_ma", 1, true) ~= nil)
+check("diagnose: looking for it subscribes nothing", subscribed() == before)
+env.mqttSend("homeassistant/switch/" .. S .. "/lazienka_lustro/config", '{"name": "Łazienka lustro", '
+    .. '"state_topic": "' .. P .. '/output/lazienka_lustro", "command_topic": "' .. P .. '/cmd/output/lazienka_lustro/set", '
+    .. '"device": {"identifiers": ["boneio/' .. S .. '"], "manufacturer": "boneIO", "name": "boneIO Sim"}}', true)
+local mirror = env.callAction("diagnose", { entity = "ŁAZIENKA LUSTRO" })
+check("diagnose: a name with Polish capitals", mirror and mirror.entity and mirror.entity.id == "lazienka_lustro")
+check("diagnose: an entity no module used says vclu listens from now", mirror and mirror.entity.note ~= nil
+    and env.callAction("diagnose", { entity = "lazienka_lustro" }).entity.note == nil)
 
 for _ = 1, 60 do env.mqttSend(P .. "/input/przycisk_kuchnia", '{"event_type": "single"}') end
 check("diagnose: an input keeps its last 50", #env.callAction("diagnose", { entity = "przycisk_kuchnia" }).entity.history == 50)
@@ -366,16 +380,23 @@ local lamp = plugin:device(S):entity("salon_sufit")
 lamp:switchOn()
 env.mqttSend(P .. "/output/salon_sufit", '{"state": "ON"}')
 env.runTimers()
+check("diagnose: an answered command is fine", #env.callAction("diagnose", {}).unconfirmed == 0)
 local blinds = plugin:device(S):entity("roleta_salon")
 blinds:open()
 env.runTimers()
 check("diagnose: opening an open cover waits for no answer", blinds:getPosition() == 100 and #env.callAction("diagnose", {}).unconfirmed == 0)
-check("diagnose: an answered command is fine", #env.callAction("diagnose", {}).unconfirmed == 0)
 lamp:switchOff()
 env.runTimers()
 d = env.callAction("diagnose", {})
 check("diagnose: a command without an answer", #d.unconfirmed == 1 and d.unconfirmed[1]:find("salon_sufit", 1, true) ~= nil
     and joined(d.problems):find("bez odpowiedzi", 1, true) ~= nil)
+
+-- two quick commands, one answer
+lamp:switchOff()
+lamp:switchOn()
+env.mqttSend(P .. "/output/salon_sufit", '{"state": "ON"}')
+env.runTimers()
+check("diagnose: two commands want two answers", #env.callAction("diagnose", {}).unconfirmed == 2)
 
 env.mqttSend(P .. "/state", "offline")
 d = env.callAction("diagnose", {})
@@ -388,15 +409,17 @@ check("diagnose: back online", env.callAction("diagnose", {}).controllers[1].off
 env.mqttUp = false
 lamp:switchOn()
 d = env.callAction("diagnose", {})
-check("diagnose: without the broker", joined(d.problems):find("Klient", 1, true) ~= nil)
+check("diagnose: without the broker", joined(d.problems):find("Klient", 1, true) ~= nil and d.controllers[1].online == false)
 check("diagnose: a command sent without the broker", d.unconfirmed[#d.unconfirmed]:find("bez połączenia", 1, true) ~= nil
     and joined(d.problems):find("nie miało połączenia z brokerem: 1", 1, true) ~= nil)
 env.mqttUp = true
 
+lamp:switchOff()
 plugin._cleanup()
 plugin._init({})
+env.runTimers()
 d = env.callAction("diagnose", {})
-check("diagnose: a cleanup forgets the history", d and #d.unconfirmed == 0 and #(d.inputs or {}) == 0)
+check("diagnose: a cleanup forgets the history and a command still waiting", d and #d.unconfirmed == 0 and #(d.inputs or {}) == 0)
 
 env = harness.install({ actions = ACTIONS })
 plugin = dofile(here .. "/init.lua")
