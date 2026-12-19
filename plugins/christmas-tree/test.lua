@@ -55,7 +55,7 @@ end
 
 local bare, err = draw({})
 check("draws with no options", bare ~= nil, err)
-check("400x280", env.drawn.size and env.drawn.size[1] == 400 and env.drawn.size[2] == 280)
+check("300x400, portrait", env.drawn.size and env.drawn.size[1] == 300 and env.drawn.size[2] == 400)
 check("no buttons without tree, lights or star", #bare.taps == 0)
 check("lights and the countdown bound", bare.binds.lit and bare.binds.star_lit and bare.binds.days and bare.binds.phase)
 check("nothing of the house bound", not bare.binds.tree and not bare.binds.lights and not bare.binds.star)
@@ -80,13 +80,52 @@ check("an object not read yet still has its button", #b.taps == 1 and b.taps[1] 
 b = draw({ lights = 1, labels = { "Drzewko", "Światełka" } })
 check("only lights: one button with its own label", #b.taps == 1 and b.labels[1] == "Światełka")
 check("buttons = false draws none", #draw({ tree = 1, buttons = false }).taps == 0)
-local function treeX(o)
-    local nodes = env.drawWidget("tree", o)
-    for _, n in ipairs(nodes) do
-        if n.kind == "rect" and n.a.fill == "#5a3a22" then return n.a.x + 9 end
+-- the buttons: small pills in a row along the bottom, within the scene
+local function buttonsOf(o)
+    local out = {}
+    for _, n in ipairs(env.drawWidget("tree", o)) do
+        if n.kind == "group" and n.a.tap then out[#out + 1] = n end
     end
+    return out
 end
-check("the tree moves left for the buttons", treeX({ tree = 1 }) == 140 and treeX({}) == 200 and treeX({ tree = 1, buttons = false }) == 200)
+local row = buttonsOf({ tree = 1, lights = 1, star = 1 })
+local same, inside = true, true
+for _, n in ipairs(row) do
+    local w = n.children[1].a.w
+    if n.a.y ~= row[1].a.y then same = false end
+    if n.a.x < 0 or n.a.x + w > 300 or n.a.y + 26 > 400 or n.children[1].a.h > 30 then inside = false end
+end
+check("three buttons in one row", #row == 3 and same and row[1].a.x < row[2].a.x and row[2].a.x < row[3].a.x)
+check("small, at the bottom, inside the scene", inside and row[1].a.y > 330)
+check("one button sits in the middle", math.abs(buttonsOf({ tree = 1 })[1].a.x + 48 - 150) <= 1)
+
+-- unlit bulbs: their colour dimmed, never black or one dark grey
+local function unlitOf(o)
+    local out = {}
+    local function go(list)
+        for _, x in ipairs(list) do
+            if x.kind == "ellipse" and type(x.a.fill) == "table" and x.a.fill.bind == "lit" then out[#out + 1] = x.a.fill.opts.map["else"] end
+            if x.children then go(x.children) end
+        end
+    end
+    go(env.drawWidget("tree", o))
+    return out
+end
+local dim, distinct, light = unlitOf({ light_color = "multi" }), {}, true
+for _, c in ipairs(dim) do
+    distinct[c] = true
+    local r, g, bl = tonumber(c:sub(2, 3), 16), tonumber(c:sub(4, 5), 16), tonumber(c:sub(6, 7), 16)
+    if r + g + bl < 3 * 0x50 then light = false end
+end
+local nd = 0
+for _ in pairs(distinct) do nd = nd + 1 end
+check("unlit multicolour bulbs keep five dim colours", nd == 5 and light)
+check("no wire under the bulbs", (function()
+    for _, x in ipairs(env.drawWidget("tree", {})) do
+        if x.kind == "path" and x.a.stroke == "#0a2416" then return false end
+    end
+    return true
+end)())
 
 --------------------------------------------------------------------------------
 -- Options
@@ -150,7 +189,7 @@ check("sky takes a token", env.drawWidget("tree", { sky = "$surface2" }) ~= nil)
 local function baublesOf(seed)
     local out = {}
     for _, x in ipairs(env.drawWidget("tree", { seed = seed })) do
-        if x.kind == "ellipse" and x.a.rx == 6 and type(x.a.fill) == "table" and x.a.fill.radial then out[#out + 1] = x.a.cx .. ":" .. x.a.cy end
+        if x.kind == "ellipse" and x.a.rx == 7 and type(x.a.fill) == "table" and x.a.fill.radial then out[#out + 1] = x.a.cx .. ":" .. x.a.cy end
     end
     return table.concat(out, ",")
 end

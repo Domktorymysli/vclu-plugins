@@ -36,7 +36,7 @@ if type(plugin.widget) ~= "function" then
     error("@vclu/christmas-tree needs vclu 1.15 or newer", 0)
 end
 
-local W, H = 400, 280
+local W, H = 300, 400
 local MAX_BAUBLES = 16
 local MAX_LABEL = 24
 
@@ -48,7 +48,16 @@ local PALETTES = {
     gold = { "#ffcf4d" },
     blue = { "#4da3ff" },
 }
-local OFF = "#3b4350"
+-- an unlit bulb: its colour dimmed towards grey glass, never black
+local function unlit(c)
+    local hex = c:match("^#(%x%x%x%x%x%x)")
+    local out = "#"
+    for i = 1, 5, 2 do
+        local v = tonumber(hex:sub(i, i + 1), 16) * 0.3 + 0x74 * 0.7
+        out = out .. string.format("%02x", math.floor(v * 0.85 + 0.5))
+    end
+    return out
+end
 local MODES = { steady = true, twinkle = true, chase = true }
 local TOPPERS = { star = true, tip = true, none = true }
 local DEFAULT_LABELS = { "Choinka", "Lampki", "Gwiazda" }
@@ -160,7 +169,7 @@ local function tiers(n, top, bottom)
     for i = 1, n do
         local t = i / n
         local yb = top + (bottom - top) * t
-        local wb = 22 + 84 * t
+        local wb = 24 + 106 * t
         local yt, wt = top, 0
         if i > 1 then
             local prev = out[i - 1]
@@ -228,17 +237,19 @@ local function present(s, x, y, w, h, color, ribbon)
 end
 
 local function snowfall(s, size, speed, rate, max, alpha)
-    s:group{ behave = { type = "emit", from = { 0, -6, W }, vel = { 0, speed }, drift = 9, life = round(250 / speed),
+    s:group{ behave = { type = "emit", from = { 0, -6, W }, vel = { 0, speed }, drift = 9, life = round((H - 40) / speed),
             rate = rate, max = max } }
         :ellipse{ rx = size, ry = size, fill = "#ffffff" .. alpha }
 end
 
-local function button(s, x, y, key, action, icon, label)
+-- a small pill on the snow; its touch area a little larger than the drawing
+local function button(s, x, y, w, key, action, icon, label)
     local fg = Draw.bind(key, { map = { [true] = "#2b1d00", ["else"] = "$text" } })
-    s:group{ x = x, y = y, press = 0.95, tap = { action = action, label = label, state = Draw.bind(key), area = { 0, 0, 116, 40 } } }
-        :rect{ w = 116, h = 40, r = 20, fill = Draw.bind(key, { map = { [true] = "#f2c94c", ["else"] = "$surface/d8" }, tween = 250 }) }
-        :icon{ x = 21, y = 20, name = icon, size = 18, fill = fg }
-        :text{ x = 37, y = 20.5, text = label, size = 13, weight = 600, align = "left", maxW = 70, fill = fg }
+    s:group{ x = x, y = y, press = 0.95, tap = { action = action, label = label, state = Draw.bind(key), area = { 0, -4, w, 34 } } }
+        :rect{ w = w, h = 26, r = 13, fill = Draw.bind(key, { map = { [true] = "#f2c94c", ["else"] = "$surface" }, tween = 250 }),
+            stroke = Draw.bind(key, { map = { [true] = "#d9a92a", ["else"] = "$border" } }), sw = 1 }
+        :icon{ x = 14, y = 13, name = icon, size = 13, fill = fg }
+        :text{ x = 25, y = 13.5, text = label, size = 11, weight = 600, align = "left", maxW = w - 31, fill = fg }
 end
 
 -- a placed widget whose user did not map the action has no button; this answers a stale page
@@ -321,15 +332,15 @@ plugin:widget("tree", {
         end
 
         s:size(W, H)
-        local cx = #shown > 0 and 140 or W / 2
-        local topY, botY, groundY = 48, 206, 226
+        local cx = W / 2
+        local topY, botY, groundY = 46, 296, 316
 
         -- the night sky and a few stars
         s:rect{ w = W, h = H, fill = { linear = { 0, 0, 0, H }, stops = { { 0, shade(o.sky, -0.35) }, { 1, shade(o.sky, 0.2) } } } }
         for g = 0, 2 do
             local sky = s:group{ behave = { type = "pulse", period = 2.2 + g * 0.7, phase = g / 3, opacity = { 1, 0.3 } } }
             for _ = 1, 4 do
-                local x, y = round(r(8, W - 8)), round(r(8, 120))
+                local x, y = round(r(8, W - 8)), round(r(8, 160))
                 sky:ellipse{ cx = x, cy = y, rx = 1.1, ry = 1.1, fill = "#ffffffc0" }
             end
         end
@@ -369,35 +380,33 @@ plugin:widget("tree", {
                 local x = cx + r(-0.75, 0.75) * widthAt(t, y)
                 local ok = true
                 for _, q in ipairs(placed) do
-                    if (q[1] - x) ^ 2 + (q[2] - y) ^ 2 < 15 ^ 2 then ok = false break end
+                    if (q[1] - x) ^ 2 + (q[2] - y) ^ 2 < 17 ^ 2 then ok = false break end
                 end
                 if ok then
                     x, y = round(x), round(y)
                     placed[#placed + 1] = { x, y }
                     local c = bColors[(b - 1) % #bColors + 1]
-                    s:ellipse{ cx = x, cy = y, rx = 6, ry = 6, fill = { radial = { x - 2, y - 2, 8 },
+                    s:ellipse{ cx = x, cy = y, rx = 7, ry = 7, fill = { radial = { x - 2, y - 2, 9 },
                         stops = { { 0, shade(c, 0.55) }, { 1, c } } } }
                     break
                 end
             end
         end
 
-        -- the lights: a wire swagging across each tier, bulbs along it
+        -- the lights: swagging across each tier
         local total = ({ 16, 26, 38 })[density]
         local sumW = 0
         for _, t in ipairs(ts) do sumW = sumW + t.wb end
-        local wire, bulbs = {}, {}
+        local bulbs = {}
         for _, t in ipairs(ts) do
             local y = t.yt + (t.yb - t.yt) * 0.66
             local w = widthAt(t, y) * 0.9
-            wire[#wire + 1] = "M" .. p(cx - w, y) .. " Q" .. p(cx, y + 16) .. " " .. p(cx + w, y)
             local k = math.max(2, math.floor(total * t.wb / sumW + 0.5))
             for j = 1, k do
                 local u = (j - 0.5) / k * 2 - 1
                 bulbs[#bulbs + 1] = { round(cx + u * w), round(y + 8 * (1 - u * u)) }
             end
         end
-        s:path{ d = table.concat(wire, " "), stroke = "#0a2416", sw = 1 }
         local groups = {}
         local nGroups = mode == "steady" and 1 or (mode == "chase" and 3 or 5)
         for g = 1, nGroups do
@@ -414,25 +423,25 @@ plugin:widget("tree", {
         for i, b in ipairs(bulbs) do
             local c = palette[(i - 1) % #palette + 1]
             local g = mode == "twinkle" and groups[math.floor(r(1, nGroups + 0.999))] or groups[(i - 1) % nGroups + 1]
-            g:ellipse{ cx = b[1], cy = b[2], rx = 6.5, ry = 6.5, fill = { radial = { b[1], b[2], 6.5 }, stops = { { 0, c .. "aa" }, { 1, c .. "00" } } },
+            g:ellipse{ cx = b[1], cy = b[2], rx = 7.5, ry = 7.5, fill = { radial = { b[1], b[2], 7.5 }, stops = { { 0, c .. "aa" }, { 1, c .. "00" } } },
                 opacity = glow }
-            g:ellipse{ cx = b[1], cy = b[2], rx = 2.8, ry = 2.8, fill = Draw.bind("lit", { map = { [true] = c, ["else"] = OFF }, tween = 400 }) }
+            g:ellipse{ cx = b[1], cy = b[2], rx = 3.2, ry = 3.2, fill = Draw.bind("lit", { map = { [true] = c, ["else"] = unlit(c) }, tween = 400 }) }
         end
 
         if top ~= "none" then topper(s, top, cx, topY + 2) end
 
         -- the ground, presents and the snow in front
-        s:path{ d = "M0 " .. groundY .. " C90 " .. (groundY - 10) .. " 220 " .. (groundY + 6) .. " " .. W .. " " .. (groundY - 6) ..
+        s:path{ d = "M0 " .. groundY .. " C70 " .. (groundY - 10) .. " 170 " .. (groundY + 6) .. " " .. W .. " " .. (groundY - 6) ..
             " L" .. W .. " " .. H .. " L0 " .. H .. "Z", fill = { linear = { 0, groundY - 10, 0, H }, stops = { { 0, "#eef4fa" }, { 1, "#bfd0e2" } } } }
         if o.presents then
-            present(s, cx - 42, groundY + 4, 30, 22, "#c62f3d", "#f2c94c")
-            present(s, cx + 40, groundY + 6, 36, 26, "#2f6fd6", "#eef4fa")
-            present(s, cx + 72, groundY + 8, 20, 14, "#f2b544", "#c62f3d")
+            present(s, cx - 46, groundY + 4, 32, 24, "#c62f3d", "#f2c94c")
+            present(s, cx + 42, groundY + 6, 38, 28, "#2f6fd6", "#eef4fa")
+            present(s, cx + 76, groundY + 8, 22, 16, "#f2b544", "#c62f3d")
         end
         if o.snow then snowfall(s, 2, 16, 2.5, 30, "e0") end
 
         if o.countdown then
-            local cy = 260
+            local cy = #shown > 0 and 340 or 362
             s:rect{ x = cx - 92, y = cy - 12, w = 184, h = 24, r = 12, fill = "#ffffffb8" }
             s:text{ x = cx, y = cy, text = Draw.bind("days", { format = "%d dni do Wigilii" }), size = 13, weight = 600,
                 fill = "#1d2f45", maxW = 172, show = Draw.bind("phase", { map = { many = true, ["else"] = false } }) }
@@ -441,10 +450,15 @@ plugin:widget("tree", {
                 show = Draw.bind("phase", { map = { many = false, ["else"] = true } }) }
         end
 
-        local y = round(128 - (#shown * 40 + (#shown - 1) * 12) / 2)
-        for _, b in ipairs(shown) do
-            button(s, 268, y, b.b.key, b.b.action, b.b.icon, b.label)
-            y = y + 52
+        -- the buttons in a row along the bottom
+        if #shown > 0 then
+            local bw = math.min(96, math.floor((W - 24 - 8 * (#shown - 1)) / #shown))
+            local x = round((W - (#shown * bw + (#shown - 1) * 8)) / 2)
+            local y = o.countdown and 362 or 356
+            for _, b in ipairs(shown) do
+                button(s, x, y, bw, b.b.key, b.b.action, b.b.icon, b.label)
+                x = x + bw + 8
+            end
         end
     end,
 

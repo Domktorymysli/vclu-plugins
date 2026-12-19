@@ -1,6 +1,6 @@
 # Choinka
 
-Świąteczny widget na dashboard: choinka, która świeci razem z prawdziwą. Gdy wyłączysz choinkę w domu, lampki na rysunku gasną. Obok drzewka są przyciski (najwyżej trzy), które włączają i wyłączają choinkę, lampki i gwiazdę, a pod drzewkiem widać, ile dni zostało do Wigilii. Wszystko ustawiasz w opcjach widgetu na swoim dashboardzie. Plugin nie ma konfiguracji w panelu, nie potrzebuje uprawnień i sam nic w domu nie zmienia.
+Świąteczny widget na dashboard: choinka, która świeci razem z prawdziwą. Gdy wyłączysz choinkę w domu, lampki na rysunku gasną (zostają przygaszone, szklane). Na dole, pod drzewkiem, są małe przyciski w rzędzie (najwyżej trzy), które włączają i wyłączają choinkę, lampki i gwiazdę, a nad nimi widać, ile dni zostało do Wigilii. Wszystko ustawiasz w opcjach widgetu na swoim dashboardzie. Plugin nie ma konfiguracji w panelu, nie potrzebuje uprawnień i sam nic w domu nie zmienia.
 
 To podziękowanie dla społeczności vclu: wesołych świąt!
 
@@ -58,7 +58,7 @@ Wystarczy też jedno gniazdko: `tree = choinka` i `toggle_tree` w `opts.actions`
 | `sky` | Kolor nocnego nieba (`#rrggbb`); góra wychodzi ciemniejsza, dół jaśniejszy | `#1b2f57` |
 | `seed` | Inna liczba całkowita to inny układ bombek i migotania | `1` |
 
-Choinka stoi na nocnym niebie w stałych kolorach, więc wygląda tak samo w jasnym i ciemnym motywie; przyciski biorą kolory z motywu aplikacji.
+Widget jest pionowy (300 × 400), żeby na telefonie choinka była duża. Stoi na nocnym niebie w stałych kolorach, więc wygląda tak samo w jasnym i ciemnym motywie; przyciski biorą kolory z motywu aplikacji.
 
 ## Przyciski
 
