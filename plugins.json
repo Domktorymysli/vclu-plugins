@@ -5,7 +5,7 @@
   "description": "Oficjalne pluginy dla Virtual CLU",
   "author": "Domktorymysli",
   "url": "https://github.com/Domktorymysli/vclu-plugins",
-  "updated": "2026-12-13T16:28:33Z",
+  "updated": "2026-12-19T21:06:04Z",
   "plugins": [
     {
       "id": "weather",
@@ -442,6 +442,12 @@
       "category": "dashboards",
       "requires": {
         "vclu": ">=1.15.0"
+      },
+      "tag": "christmas-tree-v1.0.0",
+      "sha256": {
+        "plugin.json": "f89eabbb73c1ba48b2c268d356a527f0044235864a535b6c785fbe02c05dead7",
+        "init.lua": "c96b2e099af3ef35a8fa5ea0d87f261103c5f5590816ba0e4479e21e5038987b",
+        "README.md": "f2f5660b863c0570733577720d3cf2440aa44ea6920a5fa88c58eeec0855eb0a"
       }
     }
   ]
