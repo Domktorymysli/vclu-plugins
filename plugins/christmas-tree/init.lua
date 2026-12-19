@@ -198,13 +198,15 @@ local function spruce(r, cx, top, bottom, density)
             if tl == 0 then tl = 1 end
             tx, ty = tx / tl, ty / tl
             local layer = layers[math.min(#NEEDLES, shade0 + math.floor(t * 3.2))]
+            -- a pair of needles as one V: from one tip to the twig and out to the other
+            local v = {}
             for side = -1, 1, 2 do
                 local a = math.rad(r(36, 64)) * side
                 local nl = len * (1 - 0.4 * t) * r(0.75, 1.2)
-                local dx = tx * math.cos(a) - ty * math.sin(a)
-                local dy = tx * math.sin(a) + ty * math.cos(a) + 0.35
-                layer[#layer + 1] = "M" .. p(bx, by) .. "l" .. p(dx * nl, dy * nl)
+                v[#v + 1] = (tx * math.cos(a) - ty * math.sin(a)) * nl
+                v[#v + 1] = (tx * math.sin(a) + ty * math.cos(a) + 0.35) * nl
             end
+            layer[#layer + 1] = "M" .. math.floor(bx + v[1] + 0.5) .. " " .. math.floor(by + v[2] + 0.5) .. "l" .. p(-v[1], -v[2]) .. " " .. p(v[3], v[4])
             if t > 0.65 and r() < 0.12 then
                 frost[#frost + 1] = "M" .. p(bx - tx * 1.5, by - 1.4) .. "l" .. p(tx * 3, ty * 3)
             end
@@ -239,15 +241,25 @@ local function spruce(r, cx, top, bottom, density)
                 end
             end
         end
-        -- sprays in front, lighter: the tree is round, not flat
-        for _ = 1, ({ 3, 4, 5 })[density] do
-            if w > 14 then
-                local xs = cx + r(-0.65, 0.65) * w
-                local side = xs >= cx and 1 or -1
-                local L = w * r(0.25, 0.42)
-                local ys = y + r(-4, 8)
-                branch(xs, ys, xs + side * L * 0.5, ys - r(0, 3), xs + side * L, ys + L * r(0.15, 0.3), len * 0.9, 3, true)
+        -- sprays in front across the whole width, rows staggered: the tree is round, not flat;
+        -- near the middle some point at the viewer, short and steep
+        local gap = ({ 15, 12, 10 })[density]
+        local count = math.floor(2 * w * 0.85 / gap)
+        local shift = (k % 2) * 0.5
+        for j = 0, count - 1 do
+            local u = ((j + shift + r(-0.3, 0.3)) / math.max(1, count - 0.5)) * 2 - 1
+            local xs = cx + u * w * 0.82
+            local ys = y + r(-2, 9)
+            local side = u > 0.12 and 1 or (u < -0.12 and -1 or (r() < 0.5 and -1 or 1))
+            local L, drop
+            if math.abs(u) < 0.45 and r() < 0.45 then
+                L, drop = w * r(0.12, 0.2) + 4, r(0.6, 1.1)
+            else
+                L, drop = w * r(0.2, 0.36) + 4, r(0.12, 0.35)
             end
+            local reach = side * L / math.sqrt(1 + drop * drop)
+            branch(xs, ys, xs + reach * 0.5, ys - r(0, 2), xs + reach, ys + math.abs(reach) * drop,
+                len * 0.8, r() < 0.5 and 2 or 3, j % 2 == 0)
         end
     end
     for i, l in ipairs(layers) do layers[i] = table.concat(l) end
