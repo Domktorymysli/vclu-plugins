@@ -175,10 +175,10 @@ end
 -- A spruce from branches: each a curve with short needle strokes along it, in colour layers
 -- (one path per layer, so thousands of needles stay a few nodes). Returns the layers, the
 -- branch axes, snow on the tips and spots along the branches for lights and baubles.
-local function spruce(r, cx, top, bottom, density)
+local function spruce(r, cx, top, bottom, density, light)
     local layers = {}
     for i = 1, #NEEDLES do layers[i] = {} end
-    local axes, frost, spots, skirts = {}, {}, {}, {}
+    local axes, frost, spots = {}, {}, {}
     local step = ({ 4.4, 3.6, 3 })[density]
     local levels = ({ 11, 15, 19 })[density]
 
@@ -188,9 +188,8 @@ local function spruce(r, cx, top, bottom, density)
             2 * u * (x1 - x0) + 2 * t * (x2 - x1), 2 * u * (y1 - y0) + 2 * t * (y2 - y1)
     end
 
-    local function branch(x0, y0, x1, y1, x2, y2, len, shade0, keep, from, bare)
-        from = from or 0
-        if not bare and from < 0.2 then axes[#axes + 1] = "M" .. p(x0, y0) .. "Q" .. p(x1, y1) .. " " .. p(x2, y2) end
+    local function branch(x0, y0, x1, y1, x2, y2, len, shade0, keep)
+        axes[#axes + 1] = "M" .. p(x0, y0) .. "Q" .. p(x1, y1) .. " " .. p(x2, y2)
         local n = math.max(3, math.floor(math.sqrt((x2 - x0) ^ 2 + (y2 - y0) ^ 2) / step))
         for j = 1, n do
             local t = j / n
@@ -207,9 +206,7 @@ local function spruce(r, cx, top, bottom, density)
                 v[#v + 1] = (tx * math.cos(a) - ty * math.sin(a)) * nl
                 v[#v + 1] = (tx * math.sin(a) + ty * math.cos(a) + 0.35) * nl
             end
-            if t >= from then
-                layer[#layer + 1] = "M" .. math.floor(bx + v[1] + 0.5) .. " " .. math.floor(by + v[2] + 0.5) .. "l" .. p(-v[1], -v[2]) .. " " .. p(v[3], v[4])
-            end
+            layer[#layer + 1] = "M" .. p(bx + v[1], by + v[2]) .. "l" .. p(-v[1], -v[2]) .. " " .. p(v[3], v[4])
             if t > 0.65 and r() < 0.12 then
                 frost[#frost + 1] = "M" .. p(bx - tx * 1.5, by - 1.4) .. "l" .. p(tx * 3, ty * 3)
             end
@@ -224,17 +221,14 @@ local function spruce(r, cx, top, bottom, density)
         local w = envelope(y, top, bottom)
         local rel = (y - top) / (bottom - top)
         local len = 4.5 + 4 * rel
-        local gap = (bottom - top - 8) / levels
-        local tips = {}
         for side = -1, 1, 2 do
             local L = w * r(0.82, 1.06)
             local x0, y0 = cx + side * 1.5, y
             local x1, y1 = cx + side * L * 0.5, y + r(-5, 1)
             local x2, y2 = cx + side * L, y + 3 + L * r(0.1, 0.22)
-            tips[side] = { x2, y2, L }
-            -- needles only on the outer part: the mass under them is the branch's body
-            branch(x0, y0, x1, y1, x2, y2, len, 1, true, 0.45)
-            for _, at in ipairs({ 0.62, 0.84 }) do
+            branch(x0, y0, x1, y1, x2, y2, len, 1, true)
+            -- side twigs off the branch, one up and out, one down
+            for _, at in ipairs({ 0.38, 0.62, 0.82 }) do
                 if L > 18 then
                     local bx, by, tx, ty = bezier(x0, y0, x1, y1, x2, y2, at)
                     local tl = math.sqrt(tx * tx + ty * ty)
@@ -247,35 +241,34 @@ local function spruce(r, cx, top, bottom, density)
                 end
             end
         end
-        -- the layer's mass: a skirt from an apex over the trunk out to both tips, its lower
-        -- edge ragged where the sprays hang; a fringe of short needles along that edge
-        local apex = y - gap * 1.7
-        local R, Lf = tips[1], tips[-1]
-        local d = "M" .. p(cx, apex) .. "Q" .. p(cx + R[3] * 0.55, y - gap * 0.4) .. " " .. p(R[1], R[2])
-        local span = R[1] - Lf[1]
-        local m = math.max(4, math.floor(span / 9))
-        for i = 1, m do
-            local x = R[1] - span * i / m
-            local u = math.abs(x - cx) / math.max(1, (x >= cx and R[3] or Lf[3]))
-            local tipY = x >= cx and R[2] or Lf[2]
-            local ye = y + 4 + (tipY - y - 4) * u ^ 1.6 + r(-2, 4)
-            local xm = x + span / m / 2
-            d = d .. "Q" .. p(xm, ye + r(2, 7)) .. " " .. p(x, ye)
-            -- a tuft of needles hanging from the edge, every other bump
-            if i < m and i % 2 == 1 then
-                local sd = x >= cx and 1 or -1
-                local h = len * r(0.55, 0.8)
-                local tuft = layers[2 + math.floor((i % 4) / 2)]
-                tuft[#tuft + 1] = "M" .. p(xm, ye - 2) .. "l" .. p(sd * h * 0.5, h * 0.8) .. "m" .. p(-sd * h * 0.5, -h * 0.8)
-                    .. "l" .. p(sd * h * 0.1, h) .. "m" .. p(-sd * h * 0.1, -h) .. "l" .. p(-sd * h * 0.3, h * 0.85)
-                if i % 3 == 0 then spots[#spots + 1] = { round(xm), round(ye) } end
+        -- sprays in front, lighter: the tree is round, not flat
+        for _ = 1, ({ 3, 4, 5 })[density] do
+            if w > 14 then
+                local xs = cx + r(-0.65, 0.65) * w
+                local side = xs >= cx and 1 or -1
+                local L = w * r(0.25, 0.42)
+                local ys = y + r(-4, 8)
+                branch(xs, ys, xs + side * L * 0.5, ys - r(0, 3), xs + side * L, ys + L * r(0.15, 0.3), len * 0.9, 3, true)
             end
         end
-        d = d .. "Q" .. p(cx - Lf[3] * 0.55, y - gap * 0.4) .. " " .. p(cx, apex) .. "Z"
-        skirts[#skirts + 1] = { d = d, apex = apex, r = math.max(R[3], Lf[3]) * 1.05 }
+    end
+    -- a few short sprays in the middle third catching light, in the two lightest greens; their own
+    -- generator, so the rest of the tree stays as it was
+    r = light
+    for k = 2, levels do
+        local y = top + 8 + (bottom - top - 8) * (k / levels) ^ 1.05
+        local w = envelope(y, top, bottom)
+        for _ = 1, ({ 3, 3, 4 })[density] do
+            local xs = cx + r(-0.33, 0.33) * w
+            local side = r() < 0.5 and -1 or 1
+            local L = w * r(0.14, 0.24) + 4
+            local ys = y + r(-2, 8)
+            branch(xs, ys, xs + side * L * 0.5, ys - r(0, 2), xs + side * L, ys + L * r(0.15, 0.3),
+                3.5 + 3 * (y - top) / (bottom - top), 4, false)
+        end
     end
     for i, l in ipairs(layers) do layers[i] = table.concat(l) end
-    return layers, table.concat(axes), table.concat(frost), spots, skirts
+    return layers, table.concat(axes), table.concat(frost), spots
 end
 
 -- a silhouette behind the branches: darkness between them, not sky
@@ -442,16 +435,8 @@ plugin:widget("tree", {
         -- the tree
         s:rect{ x = cx - 7, y = botY - 30, w = 14, h = groundY - botY + 34, r = 2,
             fill = { linear = { cx - 7, 0, cx + 7, 0 }, stops = { { 0, "#3a2416" }, { 0.5, "#5c3b24" }, { 1, "#2e1c10" } } } }
-        s:path{ d = shadow(r, cx, topY, botY), fill = "#123d26" }
-        local layers, axes, frost, spots, skirts = spruce(r, cx, topY, botY, density)
-        -- the layers' masses, the lowest first: each one above hangs over the next
-        for i = #skirts, 1, -1 do
-            local k = skirts[i]
-            -- the shade this layer casts on the one below
-            s:group{ y = 2.5 }:path{ d = k.d, fill = "#0a261870" }
-            s:path{ d = k.d, fill = { radial = { cx, round(k.apex), round(k.r) },
-                stops = { { 0, "#143f27" }, { 0.5, "#1b5833" }, { 0.88, "#276d3f" }, { 1, "#2d7745" } } } }
-        end
+        s:path{ d = shadow(r, cx, topY, botY), fill = "#082419" }
+        local layers, axes, frost, spots = spruce(r, cx, topY, botY, density, rng(o.seed + 7919))
         s:path{ d = axes, stroke = "#0e3522", sw = 0.9, cap = "round" }
         for i, d in ipairs(layers) do
             if d ~= "" then s:path{ d = d, stroke = NEEDLES[i], sw = i == 1 and 1.3 or 1.1, cap = "round" } end
@@ -488,7 +473,7 @@ plugin:widget("tree", {
         for _, q in ipairs(spots) do
             local y = q[2] + 4
             if #balls >= nBaubles then break end
-            if y > topY + 30 and math.abs(q[1] - cx) < envelope(y, topY, botY) * 0.78 and free(balls, q[1], y, 18) and free(bulbs, q[1], y, 8) then balls[#balls + 1] = { q[1], y } end
+            if y > topY + 30 and free(balls, q[1], y, 18) and free(bulbs, q[1], y, 8) then balls[#balls + 1] = { q[1], y } end
         end
         for b, q in ipairs(balls) do
             local c = bColors[(b - 1) % #bColors + 1]
