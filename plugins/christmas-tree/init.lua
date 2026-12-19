@@ -163,41 +163,110 @@ end
 --------------------------------------------------------------------------------
 -- Drawing
 
--- The tiers of the tree, top to bottom: { yt, yb, wt, wb } (top and bottom, half widths)
-local function tiers(n, top, bottom)
-    local out = {}
-    for i = 1, n do
-        local t = i / n
-        local yb = top + (bottom - top) * t
-        local wb = 24 + 106 * t
-        local yt, wt = top, 0
-        if i > 1 then
-            local prev = out[i - 1]
-            yt = prev.yb - (yb - prev.yb) * 0.6
-            wt = prev.wb * 0.42
+-- Needle colours, from the shade near the trunk to the fresh tips
+local NEEDLES = { "#0a2f1d", "#11452a", "#1a5d35", "#2a7442", "#468f55" }
+
+-- the tree's half width at y: narrow at the top, widest over the trunk
+local function envelope(y, top, bottom)
+    local k = math.max(0, (y - top) / (bottom - top))
+    return 5 + 125 * k ^ 0.92
+end
+
+-- A spruce from branches: each a curve with short needle strokes along it, in colour layers
+-- (one path per layer, so thousands of needles stay a few nodes). Returns the layers, the
+-- branch axes, snow on the tips and spots along the branches for lights and baubles.
+local function spruce(r, cx, top, bottom, density)
+    local layers = {}
+    for i = 1, #NEEDLES do layers[i] = {} end
+    local axes, frost, spots = {}, {}, {}
+    local step = ({ 4.4, 3.6, 3 })[density]
+    local levels = ({ 11, 15, 19 })[density]
+
+    local function bezier(x0, y0, x1, y1, x2, y2, t)
+        local u = 1 - t
+        return u * u * x0 + 2 * u * t * x1 + t * t * x2, u * u * y0 + 2 * u * t * y1 + t * t * y2,
+            2 * u * (x1 - x0) + 2 * t * (x2 - x1), 2 * u * (y1 - y0) + 2 * t * (y2 - y1)
+    end
+
+    local function branch(x0, y0, x1, y1, x2, y2, len, shade0, keep)
+        axes[#axes + 1] = "M" .. p(x0, y0) .. "Q" .. p(x1, y1) .. " " .. p(x2, y2)
+        local n = math.max(3, math.floor(math.sqrt((x2 - x0) ^ 2 + (y2 - y0) ^ 2) / step))
+        for j = 1, n do
+            local t = j / n
+            local bx, by, tx, ty = bezier(x0, y0, x1, y1, x2, y2, t)
+            local tl = math.sqrt(tx * tx + ty * ty)
+            if tl == 0 then tl = 1 end
+            tx, ty = tx / tl, ty / tl
+            local layer = layers[math.min(#NEEDLES, shade0 + math.floor(t * 3.2))]
+            for side = -1, 1, 2 do
+                local a = math.rad(r(36, 64)) * side
+                local nl = len * (1 - 0.4 * t) * r(0.75, 1.2)
+                local dx = tx * math.cos(a) - ty * math.sin(a)
+                local dy = tx * math.sin(a) + ty * math.cos(a) + 0.35
+                layer[#layer + 1] = "M" .. p(bx, by) .. "l" .. p(dx * nl, dy * nl)
+            end
+            if t > 0.65 and r() < 0.12 then
+                frost[#frost + 1] = "M" .. p(bx - tx * 1.5, by - 1.4) .. "l" .. p(tx * 3, ty * 3)
+            end
+            if keep and t > 0.4 and j % 2 == 0 then spots[#spots + 1] = { round(bx), round(by) } end
         end
-        out[i] = { yt = yt, yb = yb, wt = wt, wb = wb }
     end
-    return out
+
+    -- the leader at the top
+    branch(cx, top + 30, cx + r(-1, 1), top + 14, cx, top - 2, 4, 3, false)
+    for k = 1, levels do
+        local y = top + 8 + (bottom - top - 8) * (k / levels) ^ 1.05
+        local w = envelope(y, top, bottom)
+        local rel = (y - top) / (bottom - top)
+        local len = 4.5 + 4 * rel
+        for side = -1, 1, 2 do
+            local L = w * r(0.82, 1.06)
+            local x0, y0 = cx + side * 1.5, y
+            local x1, y1 = cx + side * L * 0.5, y + r(-5, 1)
+            local x2, y2 = cx + side * L, y + 3 + L * r(0.1, 0.22)
+            branch(x0, y0, x1, y1, x2, y2, len, 1, true)
+            -- side twigs off the branch, one up and out, one down
+            for _, at in ipairs({ 0.38, 0.62, 0.82 }) do
+                if L > 18 then
+                    local bx, by, tx, ty = bezier(x0, y0, x1, y1, x2, y2, at)
+                    local tl = math.sqrt(tx * tx + ty * ty)
+                    tx, ty = tx / tl, ty / tl
+                    local a = math.rad(r(22, 40)) * (r() < 0.5 and -1 or 1)
+                    local dx, dy = tx * math.cos(a) - ty * math.sin(a), tx * math.sin(a) + ty * math.cos(a)
+                    local tw = L * 0.3 * (1 - at * 0.45)
+                    branch(bx, by, bx + dx * tw * 0.5, by + dy * tw * 0.5, bx + dx * tw, by + dy * tw + tw * 0.15,
+                        len * 0.85, 2, false)
+                end
+            end
+        end
+        -- sprays in front, lighter: the tree is round, not flat
+        for _ = 1, ({ 3, 4, 5 })[density] do
+            if w > 14 then
+                local xs = cx + r(-0.65, 0.65) * w
+                local side = xs >= cx and 1 or -1
+                local L = w * r(0.25, 0.42)
+                local ys = y + r(-4, 8)
+                branch(xs, ys, xs + side * L * 0.5, ys - r(0, 3), xs + side * L, ys + L * r(0.15, 0.3), len * 0.9, 3, true)
+            end
+        end
+    end
+    for i, l in ipairs(layers) do layers[i] = table.concat(l) end
+    return layers, table.concat(axes), table.concat(frost), spots
 end
 
--- a tier's outline: curved sides, a scalloped bottom edge
-local function tierPath(cx, t)
-    local d = "M" .. p(cx - t.wt, t.yt)
-    if t.wt > 0 then d = d .. " L" .. p(cx + t.wt, t.yt) end
-    d = d .. " Q" .. p(cx + (t.wt + t.wb) / 2 + 7, (t.yt + t.yb) / 2 + 6) .. " " .. p(cx + t.wb, t.yb)
-    local k = math.max(3, math.floor(t.wb / 18))
-    local step = 2 * t.wb / k
-    for j = 1, k do
-        local x1 = cx + t.wb - j * step
-        d = d .. " Q" .. p(x1 + step / 2, t.yb + 7) .. " " .. p(x1, t.yb)
+-- a silhouette behind the branches: darkness between them, not sky
+local function shadow(r, cx, top, bottom)
+    local left, right = {}, {}
+    for k = 0, 16 do
+        local y = top + 6 + (bottom - top - 2) * k / 16
+        local w = envelope(y, top, bottom) * 0.78
+        left[#left + 1] = p(cx - w * r(0.85, 1), y + r(0, 6))
+        right[#right + 1] = p(cx + w * r(0.85, 1), y + r(0, 6))
     end
-    return d .. " Q" .. p(cx - (t.wt + t.wb) / 2 - 7, (t.yt + t.yb) / 2 + 6) .. " " .. p(cx - t.wt, t.yt) .. "Z"
-end
-
--- the half width of a tier at y
-local function widthAt(t, y)
-    return t.wt + (t.wb - t.wt) * (y - t.yt) / (t.yb - t.yt)
+    local d = "M" .. p(cx, top + 4)
+    for _, q in ipairs(right) do d = d .. "L" .. q end
+    for i = #left, 1, -1 do d = d .. "L" .. left[i] end
+    return d .. "Z"
 end
 
 local function star(r, inner)
@@ -347,66 +416,56 @@ plugin:widget("tree", {
         if o.snow then snowfall(s, 1.2, 11, 2, 30, "90") end
 
         -- the tree
-        local n = density + 2
-        local ts = tiers(n, topY, botY)
-        s:rect{ x = cx - 9, y = botY - 4, w = 18, h = groundY - botY + 8, r = 2, fill = "#5a3a22" }
-        for i = n, 1, -1 do
-            local t = ts[i]
-            local d = tierPath(cx, t)
-            local k = (i - 1) / math.max(1, n - 1)
-            s:path{ d = d, fill = { linear = { cx - t.wb, 0, cx + t.wb, 0 },
-                stops = { { 0, shade("#0f5a33", -0.25 * k) }, { 0.45, shade("#22994f", -0.2 * k) }, { 1, shade("#0b4227", -0.25 * k) } } } }
-            if o.snow then s:path{ d = d, stroke = "#ffffff45", sw = 1.6 } end
+        s:rect{ x = cx - 7, y = botY - 30, w = 14, h = groundY - botY + 34, r = 2,
+            fill = { linear = { cx - 7, 0, cx + 7, 0 }, stops = { { 0, "#3a2416" }, { 0.5, "#5c3b24" }, { 1, "#2e1c10" } } } }
+        s:path{ d = shadow(r, cx, topY, botY), fill = "#082419" }
+        local layers, axes, frost, spots = spruce(r, cx, topY, botY, density)
+        s:path{ d = axes, stroke = "#0e3522", sw = 0.9, cap = "round" }
+        for i, d in ipairs(layers) do
+            s:path{ d = d, stroke = NEEDLES[i], sw = i == 1 and 1.3 or 1.1, cap = "round" }
         end
+        if o.snow then s:path{ d = frost, stroke = "#eef5fb99", sw = 1.4, cap = "round" } end
 
-        -- garland: a chain of beads swagging across each tier
+        -- garland: a chain of beads swagging around the tree
         if o.garland then
-            local d = {}
-            for _, t in ipairs(ts) do
-                local y = t.yt + (t.yb - t.yt) * 0.34
-                local w = widthAt(t, y) * 0.95
-                d[#d + 1] = "M" .. p(cx - w, y) .. " Q" .. p(cx, y + 22) .. " " .. p(cx + w, y + 4)
+            local d, m = {}, ({ 4, 5, 6 })[density]
+            for j = 1, m do
+                local y = topY + (botY - topY) * (j - 0.35) / (m + 0.1)
+                local w0, w1 = envelope(y, topY, botY) * 0.8, envelope(y + 16, topY, botY) * 0.8
+                d[#d + 1] = "M" .. p(cx - w0, y) .. " Q" .. p(cx, y + 26) .. " " .. p(cx + w1, y + 16)
             end
-            s:path{ d = table.concat(d, " "), stroke = "#f4d77a", sw = 3, cap = "round", dash = { 0.1, 5.5 } }
+            s:path{ d = table.concat(d, " "), stroke = "#f4d77a", sw = 2.6, cap = "round", dash = { 0.1, 5 } }
         end
 
-        -- baubles, placed apart by the seed
-        local placed = {}
-        for b = 1, nBaubles do
-            for _ = 1, 16 do
-                local i = math.floor(r(1, n + 0.999))
-                local t = ts[i]
-                local y = r(t.yt + (t.yb - t.yt) * (i == 1 and 0.6 or 0.4), t.yb - 4)
-                local x = cx + r(-0.75, 0.75) * widthAt(t, y)
-                local ok = true
-                for _, q in ipairs(placed) do
-                    if (q[1] - x) ^ 2 + (q[2] - y) ^ 2 < 17 ^ 2 then ok = false break end
-                end
-                if ok then
-                    x, y = round(x), round(y)
-                    placed[#placed + 1] = { x, y }
-                    local c = bColors[(b - 1) % #bColors + 1]
-                    s:ellipse{ cx = x, cy = y, rx = 7, ry = 7, fill = { radial = { x - 2, y - 2, 9 },
-                        stops = { { 0, shade(c, 0.55) }, { 1, c } } } }
-                    break
-                end
-            end
+        -- spots along the branches, shuffled by the seed: lights first, baubles between them
+        for i = #spots, 2, -1 do
+            local j = math.floor(r(1, i + 0.999))
+            spots[i], spots[j] = spots[j], spots[i]
         end
+        local function free(list, x, y, d)
+            for _, q in ipairs(list) do
+                if (q[1] - x) ^ 2 + (q[2] - y) ^ 2 < d * d then return false end
+            end
+            return true
+        end
+        local total = ({ 18, 28, 40 })[density]
+        local bulbs, balls = {}, {}
+        for _, q in ipairs(spots) do
+            if #bulbs < total and q[2] > topY + 14 and free(bulbs, q[1], q[2], 13) then bulbs[#bulbs + 1] = q end
+        end
+        for _, q in ipairs(spots) do
+            local y = q[2] + 4
+            if #balls >= nBaubles then break end
+            if y > topY + 30 and free(balls, q[1], y, 18) and free(bulbs, q[1], y, 8) then balls[#balls + 1] = { q[1], y } end
+        end
+        for b, q in ipairs(balls) do
+            local c = bColors[(b - 1) % #bColors + 1]
+            s:ellipse{ cx = q[1], cy = q[2], rx = 5.2, ry = 5.2, fill = { radial = { q[1] - 1.5, q[2] - 1.5, 6.5 },
+                stops = { { 0, shade(c, 0.45) }, { 0.7, c }, { 1, shade(c, -0.35) } } } }
+            s:ellipse{ cx = q[1] - 1.8, cy = q[2] - 1.9, rx = 1.5, ry = 1.1, fill = "#ffffffd0" }
+        end
+        table.sort(bulbs, function(a, b) return a[2] < b[2] or (a[2] == b[2] and a[1] < b[1]) end)
 
-        -- the lights: swagging across each tier
-        local total = ({ 16, 26, 38 })[density]
-        local sumW = 0
-        for _, t in ipairs(ts) do sumW = sumW + t.wb end
-        local bulbs = {}
-        for _, t in ipairs(ts) do
-            local y = t.yt + (t.yb - t.yt) * 0.66
-            local w = widthAt(t, y) * 0.9
-            local k = math.max(2, math.floor(total * t.wb / sumW + 0.5))
-            for j = 1, k do
-                local u = (j - 0.5) / k * 2 - 1
-                bulbs[#bulbs + 1] = { round(cx + u * w), round(y + 8 * (1 - u * u)) }
-            end
-        end
         local groups = {}
         local nGroups = mode == "steady" and 1 or (mode == "chase" and 3 or 5)
         for g = 1, nGroups do
@@ -423,9 +482,9 @@ plugin:widget("tree", {
         for i, b in ipairs(bulbs) do
             local c = palette[(i - 1) % #palette + 1]
             local g = mode == "twinkle" and groups[math.floor(r(1, nGroups + 0.999))] or groups[(i - 1) % nGroups + 1]
-            g:ellipse{ cx = b[1], cy = b[2], rx = 7.5, ry = 7.5, fill = { radial = { b[1], b[2], 7.5 }, stops = { { 0, c .. "aa" }, { 1, c .. "00" } } },
+            g:ellipse{ cx = b[1], cy = b[2], rx = 7, ry = 7, fill = { radial = { b[1], b[2], 7 }, stops = { { 0, c .. "aa" }, { 1, c .. "00" } } },
                 opacity = glow }
-            g:ellipse{ cx = b[1], cy = b[2], rx = 3.2, ry = 3.2, fill = Draw.bind("lit", { map = { [true] = c, ["else"] = unlit(c) }, tween = 400 }) }
+            g:ellipse{ cx = b[1], cy = b[2], rx = 2.8, ry = 2.8, fill = Draw.bind("lit", { map = { [true] = c, ["else"] = unlit(c) }, tween = 400 }) }
         end
 
         if top ~= "none" then topper(s, top, cx, topY + 2) end
@@ -434,9 +493,9 @@ plugin:widget("tree", {
         s:path{ d = "M0 " .. groundY .. " C70 " .. (groundY - 10) .. " 170 " .. (groundY + 6) .. " " .. W .. " " .. (groundY - 6) ..
             " L" .. W .. " " .. H .. " L0 " .. H .. "Z", fill = { linear = { 0, groundY - 10, 0, H }, stops = { { 0, "#eef4fa" }, { 1, "#bfd0e2" } } } }
         if o.presents then
-            present(s, cx - 46, groundY + 4, 32, 24, "#c62f3d", "#f2c94c")
-            present(s, cx + 42, groundY + 6, 38, 28, "#2f6fd6", "#eef4fa")
-            present(s, cx + 76, groundY + 8, 22, 16, "#f2b544", "#c62f3d")
+            present(s, cx - 44, groundY + 4, 26, 19, "#8e2a33", "#c9a54a")
+            present(s, cx + 38, groundY + 6, 30, 22, "#2a4470", "#d5dae2")
+            present(s, cx + 66, groundY + 8, 18, 13, "#b0873e", "#7d2530")
         end
         if o.snow then snowfall(s, 2, 16, 2.5, 30, "e0") end
 

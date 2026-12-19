@@ -61,11 +61,32 @@ check("lights and the countdown bound", bare.binds.lit and bare.binds.star_lit a
 check("nothing of the house bound", not bare.binds.tree and not bare.binds.lights and not bare.binds.star)
 check("two snowfalls", bare.behave.emit == 2)
 check("twinkle by default: five pulsing groups, the sky's three and the star's glow", bare.behave.pulse == 5 + 3 + 1)
+print(string.format("       nodes %d, drawn per frame %d (defaults)", bare.count, bare.drawn))
 check("well under vclu's 2000 nodes", bare.count < 400, bare.count)
 check("well under vclu's 5000 drawn", bare.drawn < 1000, bare.drawn)
 
+-- needles: thousands of strokes in a few paths, the scene's JSON far under vclu's 1 MiB
+local function pathBytes(o)
+    local n, bytes = 0, 0
+    local function go(list)
+        for _, x in ipairs(list) do
+            if x.kind == "path" then n = n + 1; bytes = bytes + #x.a.d end
+            if x.children then go(x.children) end
+        end
+    end
+    go(env.drawWidget("tree", o))
+    return n, bytes
+end
+local p1, b1 = pathBytes({ density = 1 })
+local p3, b3 = pathBytes({ density = 3 })
+print(string.format("       paths %d / %d, path data %d / %d bytes (density 1 / 3)", p1, p3, b1, b3))
+check("needles in a handful of paths", p3 < 20)
+check("density 3 is fuller than 1", b3 > b1 * 1.5)
+check("path data under 200 KB", b3 < 200 * 1024)
+
 -- the fullest tree stays within the limits too
 local full = draw({ density = 3, baubles = 16, tree = 1, lights = 1, star = 1 })
+print(string.format("       nodes %d, drawn per frame %d (density 3, 16 baubles, 3 buttons)", full.count, full.drawn))
 check("density 3, 16 baubles, 3 buttons: under the limits", full.count < 500 and full.drawn < 1000, full.count .. "/" .. full.drawn)
 
 --------------------------------------------------------------------------------
@@ -189,7 +210,7 @@ check("sky takes a token", env.drawWidget("tree", { sky = "$surface2" }) ~= nil)
 local function baublesOf(seed)
     local out = {}
     for _, x in ipairs(env.drawWidget("tree", { seed = seed })) do
-        if x.kind == "ellipse" and x.a.rx == 7 and type(x.a.fill) == "table" and x.a.fill.radial then out[#out + 1] = x.a.cx .. ":" .. x.a.cy end
+        if x.kind == "ellipse" and x.a.rx == 5.2 and type(x.a.fill) == "table" and x.a.fill.radial then out[#out + 1] = x.a.cx .. ":" .. x.a.cy end
     end
     return table.concat(out, ",")
 end

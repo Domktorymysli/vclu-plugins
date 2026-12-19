@@ -1,6 +1,6 @@
 # Choinka
 
-Świąteczny widget na dashboard: choinka, która świeci razem z prawdziwą. Gdy wyłączysz choinkę w domu, lampki na rysunku gasną (zostają przygaszone, szklane). Na dole, pod drzewkiem, są małe przyciski w rzędzie (najwyżej trzy), które włączają i wyłączają choinkę, lampki i gwiazdę, a nad nimi widać, ile dni zostało do Wigilii. Wszystko ustawiasz w opcjach widgetu na swoim dashboardzie. Plugin nie ma konfiguracji w panelu, nie potrzebuje uprawnień i sam nic w domu nie zmienia.
+Świąteczny widget na dashboard: świerk narysowany z gałęzi i igieł, który świeci razem z prawdziwą choinką. Gdy wyłączysz choinkę w domu, lampki na rysunku gasną (zostają przygaszone, szklane). Na dole, pod drzewkiem, są małe przyciski w rzędzie (najwyżej trzy), które włączają i wyłączają choinkę, lampki i gwiazdę, a nad nimi widać, ile dni zostało do Wigilii. Wszystko ustawiasz w opcjach widgetu na swoim dashboardzie. Plugin nie ma konfiguracji w panelu, nie potrzebuje uprawnień i sam nic w domu nie zmienia.
 
 To podziękowanie dla społeczności vclu: wesołych świąt!
 
@@ -45,7 +45,7 @@ Wystarczy też jedno gniazdko: `tree = choinka` i `toggle_tree` w `opts.actions`
 | `star` | Gwiazda na szczycie, jeśli włączasz ją osobno: trzeci przycisk. Czubek świeci według niej; bez tej opcji świeci razem z lampkami | brak |
 | `labels` | Napisy na przyciskach, po kolei dla `tree`, `lights`, `star`, do 24 bajtów każdy. Brakujący zostaje domyślny | `{ 'Choinka', 'Lampki', 'Gwiazda' }` |
 | `buttons` | `false`: bez przycisków, sam rysunek (lampki dalej idą za domem) | `true` |
-| `density` | Jak gęsta jest choinka: `1` (3 piętra gałęzi, 16 lampek), `2` (4 piętra, 26 lampek), `3` (5 pięter, 38 lampek) | `2` |
+| `density` | Jak gęsta jest choinka: `1` (11 pięter gałęzi, 18 lampek), `2` (15 pięter, 28 lampek), `3` (19 pięter, 40 lampek); więcej pięter to gęstsze igły i więcej gałązek z przodu | `2` |
 | `light_color` | Kolor lampek: `'warm'` (ciepłe białe), `'cold'` (zimne białe), `'multi'` (kolorowe), `'red'`, `'gold'`, `'blue'` | `'warm'` |
 | `mode` | Jak świecą: `'steady'` (stale), `'twinkle'` (migoczą każda po swojemu), `'chase'` (biegną po kolei) | `'twinkle'` |
 | `baubles` | Liczba bombek, 0–16; `0` to choinka bez bombek. Rozkłada je `seed` | `8` |
@@ -56,7 +56,7 @@ Wystarczy też jedno gniazdko: `tree = choinka` i `toggle_tree` w `opts.actions`
 | `snow` | Padający śnieg i śnieg na gałęziach | `true` |
 | `countdown` | Pod choinką: „5 dni do Wigilii”, „Jutro Wigilia!”, 24.12 „Wigilia!”, 25–26.12 „Wesołych Świąt!”. Liczone według zegara vclu, w jego strefie czasowej | `true` |
 | `sky` | Kolor nocnego nieba (`#rrggbb`); góra wychodzi ciemniejsza, dół jaśniejszy | `#1b2f57` |
-| `seed` | Inna liczba całkowita to inny układ bombek i migotania | `1` |
+| `seed` | Inna liczba całkowita to inny kształt gałęzi i inny układ lampek, bombek i migotania | `1` |
 
 Widget jest pionowy (300 × 400), żeby na telefonie choinka była duża. Stoi na nocnym niebie w stałych kolorach, więc wygląda tak samo w jasnym i ciemnym motywie; przyciski biorą kolory z motywu aplikacji.
 
