@@ -80,7 +80,19 @@ end
 local p1, b1 = pathBytes({ density = 1 })
 local p3, b3 = pathBytes({ density = 3 })
 print(string.format("       paths %d / %d, path data %d / %d bytes (density 1 / 3)", p1, p3, b1, b3))
-check("needles in a handful of paths", p3 < 20)
+local function emptyPaths(list)
+    for _, x in ipairs(list) do
+        if x.kind == "path" and (type(x.a.d) ~= "string" or not x.a.d:match("^M")) then return true end
+        if x.children and emptyPaths(x.children) then return true end
+    end
+    return false
+end
+local anyEmpty = false
+for _, o in ipairs({ { density = 1 }, { density = 2 }, { density = 3, snow = false }, { seed = 7 } }) do
+    if emptyPaths(env.drawWidget("tree", o)) then anyEmpty = true end
+end
+check("every path has data starting with M", not anyEmpty)
+check("needles and layer masses in a few dozen paths", p3 < 60)
 check("density 3 is fuller than 1", b3 > b1 * 1.5)
 check("path data under 200 KB", b3 < 200 * 1024)
 
