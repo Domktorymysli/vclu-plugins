@@ -1,0 +1,28 @@
+{
+  "id": "christmas-tree",
+  "name": "Choinka",
+  "version": "1.0.0",
+  "description": "Choinka na dashboard: lampki gasną razem z prawdziwą choinką, przyciski włączają choinkę, lampki i gwiazdę, pod drzewkiem odliczanie do Wigilii",
+  "api": 2,
+  "requires": {
+    "vclu": ">=1.15.0"
+  },
+  "permissions": {},
+  "author": "vCLU",
+  "license": "MIT",
+  "files": [
+    "init.lua",
+    "README.md"
+  ],
+  "docs": [
+    {
+      "title": "README",
+      "file": "README.md"
+    }
+  ],
+  "tags": [
+    "dashboard",
+    "widget",
+    "christmas"
+  ]
+}
