@@ -60,7 +60,7 @@ check("no buttons without tree, lights or star", #bare.taps == 0)
 check("lights and the countdown bound", bare.binds.lit and bare.binds.star_lit and bare.binds.days and bare.binds.phase)
 check("nothing of the house bound", not bare.binds.tree and not bare.binds.lights and not bare.binds.star)
 check("two snowfalls", bare.behave.emit == 2)
-check("twinkle by default: five pulsing groups, the sky's three and the star's glow", bare.behave.pulse == 5 + 3 + 1)
+check("twinkle by default: seven pulsing groups, the sky's three and the star's glow", bare.behave.pulse == 7 + 3 + 1)
 print(string.format("       nodes %d, drawn per frame %d (defaults)", bare.count, bare.drawn))
 check("well under vclu's 2000 nodes", bare.count < 400, bare.count)
 check("well under vclu's 5000 drawn", bare.drawn < 1000, bare.drawn)
@@ -97,9 +97,9 @@ check("density 3 is fuller than 1", b3 > b1 * 1.5)
 check("path data under 200 KB", b3 < 200 * 1024)
 
 -- the fullest tree stays within the limits too
-local full = draw({ density = 3, baubles = 16, tree = 1, lights = 1, star = 1 })
-print(string.format("       nodes %d, drawn per frame %d (density 3, 16 baubles, 3 buttons)", full.count, full.drawn))
-check("density 3, 16 baubles, 3 buttons: under the limits", full.count < 500 and full.drawn < 1000, full.count .. "/" .. full.drawn)
+local full = draw({ density = 3, baubles = 24, tree = 1, lights = 1, star = 1 })
+print(string.format("       nodes %d, drawn per frame %d (density 3, 24 baubles, 3 buttons)", full.count, full.drawn))
+check("density 3, 24 baubles, 3 buttons: under the limits", full.count < 500 and full.drawn < 1000, full.count .. "/" .. full.drawn)
 
 --------------------------------------------------------------------------------
 -- Buttons
@@ -175,10 +175,12 @@ local function countLights(o)
     go(nodes)
     return n
 end
-check("density gives more lights", countLights({ density = 1 }) < countLights({ density = 2 }) and countLights({ density = 2 }) < countLights({ density = 3 }))
+local l1, l2, l3 = countLights({ density = 1 }), countLights({ density = 2 }), countLights({ density = 3 })
+print(string.format("       lights %d / %d / %d (density 1 / 2 / 3)", l1, l2, l3))
+check("density gives more lights: about 28, 42, 60", l1 >= 25 and l2 >= 38 and l3 >= 54 and l1 < l2 and l2 < l3)
 check("steady: no pulsing lights", draw({ mode = "steady" }).behave.pulse == 3 + 1)
 check("chase: three groups in turn", draw({ mode = "chase" }).behave.pulse == 3 + 3 + 1)
-check("no topper: no glow", draw({ topper = "none" }).behave.pulse == 5 + 3)
+check("no topper: no glow", draw({ topper = "none" }).behave.pulse == 7 + 3)
 check("tip draws", draw({ topper = "tip" }) ~= nil)
 check("no snow: no snowfall", draw({ snow = false }).behave.emit == nil)
 check("no countdown: days not bound", not draw({ countdown = false }).binds.days)
@@ -204,7 +206,7 @@ for what, o in pairs({
     ["light colour green"] = { light_color = "green" },
     ["mode blink"] = { mode = "blink" },
     ["topper angel"] = { topper = "angel" },
-    ["17 baubles"] = { baubles = 17 },
+    ["25 baubles"] = { baubles = 25 },
     ["-1 baubles"] = { baubles = -1 },
     ["bauble colour a name"] = { bauble_colors = { "red" } },
     ["bauble colours empty"] = { bauble_colors = {} },
@@ -222,11 +224,18 @@ check("sky takes a token", env.drawWidget("tree", { sky = "$surface2" }) ~= nil)
 local function baublesOf(seed)
     local out = {}
     for _, x in ipairs(env.drawWidget("tree", { seed = seed })) do
-        if x.kind == "ellipse" and x.a.rx == 5.2 and type(x.a.fill) == "table" and x.a.fill.radial then out[#out + 1] = x.a.cx .. ":" .. x.a.cy end
+        if x.kind == "ellipse" and x.a.rx >= 3.5 and x.a.rx <= 6.5 and type(x.a.fill) == "table" and x.a.fill.radial then out[#out + 1] = x.a.cx .. ":" .. x.a.cy end
     end
     return table.concat(out, ",")
 end
-check("8 baubles by default", select(2, baublesOf(1):gsub(":", "")) == 8)
+check("16 baubles by default", select(2, baublesOf(1):gsub(":", "")) == 16)
+-- spread from top to bottom: some in each third of the tree
+local thirds = { 0, 0, 0 }
+for y in baublesOf(1):gmatch(":([%d%.]+)") do
+    local i = math.min(3, math.floor((tonumber(y) - 46) / ((296 - 46) / 3)) + 1)
+    thirds[i] = thirds[i] + 1
+end
+check("baubles in every third, most low down", thirds[1] >= 1 and thirds[2] >= 2 and thirds[3] >= thirds[1])
 check("the same seed draws the same", baublesOf(3) == baublesOf(3))
 check("another seed draws another", baublesOf(3) ~= baublesOf(4))
 
@@ -241,6 +250,10 @@ v = spec.values({ tree = 1, lights = "on", countdown = false })
 check("tree and lights on: lit", v.lit == true and v.tree == true and v.lights == true)
 v = spec.values({ tree = 1, lights = 0, countdown = false })
 check("lights off: dark", v.lit == false)
+v = spec.values({ tree = 0, lights = 1, countdown = false })
+check("lights on, the tree's socket off: the lights glow", v.lit == true and v.star_lit == true)
+v = spec.values({ lights = 0, countdown = false })
+check("only lights, off: dark", v.lit == false)
 v = spec.values({ tree = 0, star = 1, countdown = false })
 check("a star of its own follows its object", v.lit == false and v.star_lit == true)
 v = spec.values({ tree = nil, countdown = false })

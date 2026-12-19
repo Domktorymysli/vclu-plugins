@@ -21,8 +21,8 @@
           })
         :build()
 
-    Every option may be left out: without tree, lights or star no button for it and the drawn
-    lights are always on. A button switches through the user's own function in opts.actions
+    Every option may be left out: without tree, lights or star no button for it. The drawn lights
+    follow lights, else tree, else are always on; the topper follows star, else the lights. A button switches through the user's own function in opts.actions
     (the plugin never writes to the house); buttons = false draws none.
 ]]
 
@@ -37,7 +37,7 @@ if type(plugin.widget) ~= "function" then
 end
 
 local W, H = 300, 400
-local MAX_BAUBLES = 16
+local MAX_BAUBLES = 24
 local MAX_LABEL = 24
 
 local PALETTES = {
@@ -222,7 +222,9 @@ local function spruce(r, cx, top, bottom, density, light)
         local rel = (y - top) / (bottom - top)
         local len = 4.5 + 4 * rel
         for side = -1, 1, 2 do
-            local L = w * r(0.82, 1.06)
+            -- the lowest levels reach a little less far: the outline tapers into the skirt
+            local low = math.max(0, (k / levels - 0.62) / 0.38)
+            local L = w * r(0.82, 1.06) * (1 - 0.16 * low)
             local x0, y0 = cx + side * 1.5, y
             local x1, y1 = cx + side * L * 0.5, y + r(-5, 1)
             local x2, y2 = cx + side * L, y + 3 + L * r(0.1, 0.22)
@@ -234,9 +236,11 @@ local function spruce(r, cx, top, bottom, density, light)
                     local bx, by, tx, ty = bezier(x0, y0, x1, y1, x2, y2, at)
                     local tl = math.sqrt(tx * tx + ty * ty)
                     tx, ty = tx / tl, ty / tl
-                    local a = math.rad(r(22, 40)) * (r() < 0.5 and -1 or 1)
+                    -- low down the twigs follow the branch's droop, all the same way
+                    local a = low > 0 and math.rad(r(12, 22)) * (tx >= 0 and 1 or -1)
+                        or math.rad(r(22, 40)) * (r() < 0.5 and -1 or 1)
                     local dx, dy = tx * math.cos(a) - ty * math.sin(a), tx * math.sin(a) + ty * math.cos(a)
-                    local tw = L * 0.3 * (1 - at * 0.45)
+                    local tw = L * (low > 0 and 0.24 or 0.3) * (1 - at * 0.45)
                     branch(bx, by, bx + dx * tw * 0.5, by + dy * tw * 0.5, bx + dx * tw, by + dy * tw + tw * 0.15,
                         len * 0.85, 2, false)
                 end
@@ -249,7 +253,9 @@ local function spruce(r, cx, top, bottom, density, light)
                 local side = xs >= cx and 1 or -1
                 local L = w * r(0.25, 0.42)
                 local ys = y + r(-4, 8)
-                branch(xs, ys, xs + side * L * 0.5, ys - r(0, 3), xs + side * L, ys + L * r(0.15, 0.3), len * 0.9, 3, true)
+                -- never past the outline
+                L = math.min(L, w * 0.85 - math.abs(xs - cx))
+                if L > 6 then branch(xs, ys, xs + side * L * 0.5, ys - r(0, 3), xs + side * L, ys + L * r(0.15, 0.3), len * 0.9, 3, true) end
             end
         end
     end
@@ -272,16 +278,16 @@ local function spruce(r, cx, top, bottom, density, light)
     -- the shorter ones above (same generator as the middle, after it)
     for _, b in ipairs(outer) do
         local x0, y0, x1, y1, x2, y2, len, L = b[1], b[2], b[3], b[4], b[5], b[6], b[7], b[8]
-        local n = math.floor(L * 0.55 / 6)
+        local n = math.floor(L * 0.5 / 7)
         for j = 0, n do
             local at = 0.45 + 0.43 * j / math.max(1, n)
             local bx, by, tx, ty = bezier(x0, y0, x1, y1, x2, y2, at)
             local tl = math.sqrt(tx * tx + ty * ty)
             tx, ty = tx / tl, ty / tl
-            local down = j % 2 == 0
-            local a = math.rad(down and r(30, 55) or r(15, 35)) * (down and 1 or -1) * (tx >= 0 and 1 or -1)
+            -- parallel to the droop, shorter towards the tip
+            local a = math.rad(r(10, 22)) * (tx >= 0 and 1 or -1)
             local dx, dy = tx * math.cos(a) - ty * math.sin(a), tx * math.sin(a) + ty * math.cos(a)
-            local tw = L * r(0.1, 0.17) * (1.2 - at * 0.7) + 4
+            local tw = L * r(0.08, 0.12) * (1.1 - at * 0.6) + 3
             branch(bx, by, bx + dx * tw * 0.5, by + dy * tw * 0.5, bx + dx * tw, by + dy * tw + tw * 0.2, len * 0.8, 2, false)
         end
     end
@@ -402,7 +408,7 @@ plugin:widget("tree", {
         density = { type = "number", default = 2 }, -- 1-3
         light_color = { type = "string", default = "warm" },
         mode = { type = "string", default = "twinkle" },
-        baubles = { type = "number", default = 8 }, -- 0 is none
+        baubles = { type = "number", default = 16 }, -- 0 is none
         bauble_colors = { type = "list" },
         topper = { type = "string", default = "star" },
         garland = { type = "bool", default = true },
@@ -483,33 +489,51 @@ plugin:widget("tree", {
             end
             return true
         end
-        local total = ({ 18, 28, 40 })[density]
+        local total = ({ 28, 42, 60 })[density]
+        local apart = ({ 11, 10, 9 })[density]
         local bulbs, balls = {}, {}
         for _, q in ipairs(spots) do
-            if #bulbs < total and q[2] > topY + 14 and free(bulbs, q[1], q[2], 13) then bulbs[#bulbs + 1] = q end
+            if #bulbs < total and q[2] > topY + 14 and free(bulbs, q[1], q[2], apart) then bulbs[#bulbs + 1] = q end
         end
-        for _, q in ipairs(spots) do
-            local y = q[2] + 4
-            if #balls >= nBaubles then break end
-            if y > topY + 30 and free(balls, q[1], y, 18) and free(bulbs, q[1], y, 8) then balls[#balls + 1] = { q[1], y } end
+        -- one bauble per band of height, the bands narrower lower down where the tree is wider
+        local function ok(q, y, d)
+            return y > topY + 30 and math.abs(q[1] - cx) < envelope(y, topY, botY) * 0.8 and free(balls, q[1], y, d) and free(bulbs, q[1], y, 8)
+        end
+        for b = 1, nBaubles do
+            local y0 = topY + 30 + (botY - topY - 34) * math.sqrt((b - 1) / nBaubles)
+            local y1 = topY + 30 + (botY - topY - 34) * math.sqrt(b / nBaubles)
+            local pick
+            for _, q in ipairs(spots) do
+                local y = q[2] + 4
+                if y >= y0 and y < y1 and ok(q, y, 14) then pick = { q[1], y } break end
+            end
+            if not pick then
+                for _, q in ipairs(spots) do
+                    if ok(q, q[2] + 4, 12) then pick = { q[1], q[2] + 4 } break end
+                end
+            end
+            if pick then balls[#balls + 1] = pick end
         end
         for b, q in ipairs(balls) do
             local c = bColors[(b - 1) % #bColors + 1]
-            s:ellipse{ cx = q[1], cy = q[2], rx = 5.2, ry = 5.2, fill = { radial = { q[1] - 1.5, q[2] - 1.5, 6.5 },
+            -- mixed sizes, every third a small one
+            local rb = round((b % 3 == 0 and 4 or 5.2) * r(0.9, 1.15))
+            s:ellipse{ cx = q[1], cy = q[2], rx = rb, ry = rb, fill = { radial = { q[1] - rb * 0.3, q[2] - rb * 0.3, round(rb * 1.25) },
                 stops = { { 0, shade(c, 0.45) }, { 0.7, c }, { 1, shade(c, -0.35) } } } }
-            s:ellipse{ cx = q[1] - 1.8, cy = q[2] - 1.9, rx = 1.5, ry = 1.1, fill = "#ffffffd0" }
+            s:ellipse{ cx = q[1] - rb * 0.35, cy = q[2] - rb * 0.37, rx = round(rb * 0.29), ry = round(rb * 0.21), fill = "#ffffffd0" }
         end
         table.sort(bulbs, function(a, b) return a[2] < b[2] or (a[2] == b[2] and a[1] < b[1]) end)
 
         local groups = {}
-        local nGroups = mode == "steady" and 1 or (mode == "chase" and 3 or 5)
+        local nGroups = mode == "steady" and 1 or (mode == "chase" and 3 or 7)
         for g = 1, nGroups do
             local behave
             if mode == "twinkle" then
-                behave = { type = "pulse", period = round(1.4 + g * 0.45), phase = round((g - 1) / nGroups * 10) / 10,
-                    opacity = { 1, 0.25 }, when = Draw.bind("lit") }
+                -- each group its own rhythm, 0.9 to 2.4 s, down to a tenth of its light
+                behave = { type = "pulse", period = round(0.9 + (g * 3 % 7) * 0.25), phase = round((g - 1) / nGroups * 100) / 100,
+                    opacity = { 1, 0.1 }, when = Draw.bind("lit") }
             elseif mode == "chase" then
-                behave = { type = "pulse", period = 1.2, phase = round((g - 1) / 3 * 100) / 100, opacity = { 1, 0.12 }, when = Draw.bind("lit") }
+                behave = { type = "pulse", period = 1.2, phase = round((g - 1) / 3 * 100) / 100, opacity = { 1, 0.05 }, when = Draw.bind("lit") }
             end
             groups[g] = s:group{ behave = behave }
         end
@@ -517,9 +541,13 @@ plugin:widget("tree", {
         for i, b in ipairs(bulbs) do
             local c = palette[(i - 1) % #palette + 1]
             local g = mode == "twinkle" and groups[math.floor(r(1, nGroups + 0.999))] or groups[(i - 1) % nGroups + 1]
-            g:ellipse{ cx = b[1], cy = b[2], rx = 7, ry = 7, fill = { radial = { b[1], b[2], 7 }, stops = { { 0, c .. "aa" }, { 1, c .. "00" } } },
-                opacity = glow }
+            -- blinking bulbs get a larger glow and a white-hot core, so the blink reads on a phone
+            local blink = mode ~= "steady"
+            local hr = blink and 10 or 7
+            g:ellipse{ cx = b[1], cy = b[2], rx = hr, ry = hr, fill = { radial = { b[1], b[2], hr },
+                stops = { { 0, c .. (blink and "dd" or "aa") }, { 0.35, c .. (blink and "77" or "66") }, { 1, c .. "00" } } }, opacity = glow }
             g:ellipse{ cx = b[1], cy = b[2], rx = 2.8, ry = 2.8, fill = Draw.bind("lit", { map = { [true] = c, ["else"] = unlit(c) }, tween = 400 }) }
+            if blink then g:ellipse{ cx = b[1], cy = b[2], rx = 1.2, ry = 1.2, fill = "#ffffffd0", opacity = glow } end
         end
 
         if top ~= "none" then topper(s, top, cx, topY + 2) end
@@ -558,7 +586,9 @@ plugin:widget("tree", {
 
     values = function(o)
         local tree, lights, star = on3(o.tree), on3(o.lights), on3(o.star)
-        local lit = tree ~= false and lights ~= false
+        -- the drawn lights follow the lights when they report, else the tree; knowing neither, they glow
+        local lit
+        if lights ~= nil then lit = lights else lit = tree ~= false end
         local v = { tree = tree, lights = lights, star = star, lit = lit }
         if star ~= nil then v.star_lit = star else v.star_lit = lit end
         if o.countdown then v.days, v.phase = countdown(today()) end

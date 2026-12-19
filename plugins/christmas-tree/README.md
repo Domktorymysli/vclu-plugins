@@ -1,6 +1,6 @@
 # Choinka
 
-Świąteczny widget na dashboard: świerk narysowany z gałęzi i igieł, który świeci razem z prawdziwą choinką. Gdy wyłączysz choinkę w domu, lampki na rysunku gasną (zostają przygaszone, szklane). Na dole, pod drzewkiem, są małe przyciski w rzędzie (najwyżej trzy), które włączają i wyłączają choinkę, lampki i gwiazdę, a nad nimi widać, ile dni zostało do Wigilii. Wszystko ustawiasz w opcjach widgetu na swoim dashboardzie. Plugin nie ma konfiguracji w panelu, nie potrzebuje uprawnień i sam nic w domu nie zmienia.
+Świąteczny widget na dashboard: świerk narysowany z gałęzi i igieł, który świeci razem z prawdziwą choinką. Lampki na rysunku świecą i migoczą, gdy w domu włączone są lampki (albo choinka), a gasną razem z nimi (zostają przygaszone, szklane). Na dole, pod drzewkiem, są małe przyciski w rzędzie (najwyżej trzy), które włączają i wyłączają choinkę, lampki i gwiazdę, a nad nimi widać, ile dni zostało do Wigilii. Wszystko ustawiasz w opcjach widgetu na swoim dashboardzie. Plugin nie ma konfiguracji w panelu, nie potrzebuje uprawnień i sam nic w domu nie zmienia.
 
 To podziękowanie dla społeczności vclu: wesołych świąt!
 
@@ -36,19 +36,25 @@ Najprostsza choinka to `:widget('christmas-tree.tree', 'choinka', 'Choinka', {})
 
 Wystarczy też jedno gniazdko: `tree = choinka` i `toggle_tree` w `opts.actions` dają jeden przycisk „Choinka”, a lampki na rysunku świecą tylko wtedy, gdy gniazdko jest włączone.
 
+## Jak świeci
+
+- Lampki na rysunku idą za `lights`, jeśli je podasz. Bez `lights` idą za `tree`. Bez żadnej z tych opcji, albo zanim obiekt przyśle pierwszą wartość, świecą zawsze.
+- Gwiazda (albo szpic) idzie za `star`, jeśli je podasz, a bez tej opcji świeci razem z lampkami.
+- W trybie `'twinkle'` każda lampka miga po swojemu: siedem grup w rytmach od 0,9 do 2,4 s, przygasa do jednej dziesiątej i rozbłyska z poświatą. W `'chase'` trzy grupy zapalają się po kolei co 0,4 s (pełny obieg 1,2 s).
+
 ## Opcje
 
 | Opcja | Co to jest | Domyślnie |
 |-------|------------|-----------|
-| `tree` | Prawdziwa choinka: obiekt z `getValue`, funkcja albo wartość. Włączona, gdy wartość to `true`, liczba różna od 0 albo `"on"`. Daje przycisk, a lampki na rysunku świecą tylko, gdy jest włączona | brak |
-| `lights` | Lampki, jeśli włączasz je osobno: drugi przycisk. Lampki na rysunku świecą, gdy włączone są i `tree`, i `lights` | brak |
+| `tree` | Prawdziwa choinka: obiekt z `getValue`, funkcja albo wartość. Włączona, gdy wartość to `true`, liczba różna od 0 albo `"on"`. Daje przycisk; bez `lights` lampki na rysunku świecą tylko, gdy jest włączona | brak |
+| `lights` | Lampki, jeśli włączasz je osobno: drugi przycisk. Lampki na rysunku świecą wtedy, gdy one są włączone, niezależnie od `tree` | brak |
 | `star` | Gwiazda na szczycie, jeśli włączasz ją osobno: trzeci przycisk. Czubek świeci według niej; bez tej opcji świeci razem z lampkami | brak |
 | `labels` | Napisy na przyciskach, po kolei dla `tree`, `lights`, `star`, do 24 bajtów każdy. Brakujący zostaje domyślny | `{ 'Choinka', 'Lampki', 'Gwiazda' }` |
 | `buttons` | `false`: bez przycisków, sam rysunek (lampki dalej idą za domem) | `true` |
-| `density` | Jak gęsta jest choinka: `1` (11 pięter gałęzi, 18 lampek), `2` (15 pięter, 28 lampek), `3` (19 pięter, 40 lampek); więcej pięter to gęstsze igły i więcej gałązek z przodu | `2` |
+| `density` | Jak gęsta jest choinka: `1` (11 pięter gałęzi, 28 lampek), `2` (15 pięter, 42 lampki), `3` (19 pięter, 60 lampek); więcej pięter to gęstsze igły i więcej gałązek z przodu | `2` |
 | `light_color` | Kolor lampek: `'warm'` (ciepłe białe), `'cold'` (zimne białe), `'multi'` (kolorowe), `'red'`, `'gold'`, `'blue'` | `'warm'` |
 | `mode` | Jak świecą: `'steady'` (stale), `'twinkle'` (migoczą każda po swojemu), `'chase'` (biegną po kolei) | `'twinkle'` |
-| `baubles` | Liczba bombek, 0–16; `0` to choinka bez bombek. Rozkłada je `seed` | `8` |
+| `baubles` | Liczba bombek, 0–24, w dwóch rozmiarach, rozłożonych od czubka do dołu; `0` to choinka bez bombek. Układ zmienia `seed` | `16` |
 | `bauble_colors` | Kolory bombek po kolei, np. `{ '#d62839', '#f2b544' }`; także tokeny motywu jak `'$accent'` | czerwony, złoty, niebieski, srebrny |
 | `topper` | Na szczycie: `'star'` (gwiazda), `'tip'` (szpic), `'none'` (nic) | `'star'` |
 | `garland` | Łańcuch z koralików na gałęziach | `true` |
@@ -68,6 +74,6 @@ Dostęp działa jak przy innych widgetach: `remote = 'readonly'` albo `remote = 
 
 ## Błędy
 
-Opcja złego typu, np. `density = 'gęsta'`, zatrzymuje moduł z numerem linii, tak jak każdy inny błąd w module. Wartość spoza zakresu, np. `density = 4`, `baubles = 20`, `mode = 'blink'` albo kolor bombki `'red'`, nie zatrzymuje modułu: kafelek pokazuje błąd z nazwą opcji, a reszta dashboardu działa.
+Opcja złego typu, np. `density = 'gęsta'`, zatrzymuje moduł z numerem linii, tak jak każdy inny błąd w module. Wartość spoza zakresu, np. `density = 4`, `baubles = 30`, `mode = 'blink'` albo kolor bombki `'red'`, nie zatrzymuje modułu: kafelek pokazuje błąd z nazwą opcji, a reszta dashboardu działa.
 
 Przyciski pojawiają się także wtedy, gdy obiekt z domu nie ma jeszcze wartości, na przykład zaraz po starcie, zanim CLU ją przyśle; do tego czasu lampki na rysunku świecą.
