@@ -337,13 +337,81 @@ local function topper(s, kind, x, y)
     end
 end
 
-local function present(s, x, y, w, h, color, ribbon)
+local function bow(g, h, ribbon, size)
+    local k = size or 1
+    g:path{ d = "M0 " .. round(-h) .. " C" .. round(-9 * k) .. " " .. round(-h - 10 * k) .. " " .. round(-11 * k) .. " " .. round(-h - k)
+        .. " 0 " .. round(-h) .. " C" .. round(11 * k) .. " " .. round(-h - k) .. " " .. round(9 * k) .. " " .. round(-h - 10 * k)
+        .. " 0 " .. round(-h) .. "Z", fill = ribbon }
+end
+
+-- a present standing on x, y (its bottom): a box, or a round one (kind "round")
+local function present(s, x, y, w, h, color, ribbon, kind)
     local g = s:group{ x = x, y = y }
+    if kind == "round" then
+        local ry = round(w * 0.17)
+        g:ellipse{ cy = 0, rx = w / 2, ry = ry, fill = shade(color, -0.25) }
+        g:rect{ x = -w / 2, y = -h, w = w, h = h, fill = { linear = { -w / 2, 0, w / 2, 0 },
+            stops = { { 0, shade(color, -0.2) }, { 0.45, shade(color, 0.12) }, { 1, shade(color, -0.3) } } } }
+        g:rect{ x = -w / 2, y = -h * 0.5 - 2, w = w, h = 4, fill = ribbon }
+        g:ellipse{ cy = -h, rx = w / 2, ry = ry, fill = shade(color, 0.2) }
+        bow(g, h, ribbon, 0.8)
+        return
+    end
     g:rect{ x = -w / 2, y = -h, w = w, h = h, r = 2, fill = color }
+    g:rect{ x = -w / 2, y = -h, w = w * 0.18, h = h, r = 2, fill = shade(color, 0.12) }
     g:rect{ x = -2.5, y = -h, w = 5, h = h, fill = ribbon }
     g:rect{ x = -w / 2, y = -h * 0.55 - 2, w = w, h = 4, fill = ribbon }
-    g:path{ d = "M0 " .. round(-h) .. " C-9 " .. round(-h - 10) .. " -11 " .. round(-h - 1) .. " 0 " .. round(-h) ..
-        " C11 " .. round(-h - 1) .. " 9 " .. round(-h - 10) .. " 0 " .. round(-h) .. "Z", fill = ribbon }
+    bow(g, h, ribbon, math.min(1, w / 26))
+end
+
+local GIFT_COLORS = { "#8e2a33", "#2a4470", "#b0873e", "#3d6b4f", "#6b3f6e", "#c9c2b2", "#7d2530", "#2f5a6b" }
+local GIFT_RIBBONS = { "#c9a54a", "#d5dae2", "#e0b84f", "#e2475a", "#f2d16b", "#7d2530", "#4f8fd9" }
+-- where presents go, in the order they are added: { x from the trunk, row (1 back, 2 front, 3 on top) }
+local GIFT_SLOTS = { { -38, 1 }, { 40, 1 }, { -58, 2 }, { 18, 2 }, { 74, 1 }, { -38, 3 }, { 58, 2 }, { -74, 1 }, { -16, 2 }, { 74, 3 } }
+
+-- the presents option: true is the default pile, false none, or a count 0-10
+local function giftCount(v)
+    if v == nil or v == true then return 7 end
+    if v == false then return 0 end
+    if type(v) ~= "number" or v < 0 or v > 10 or v % 1 ~= 0 then
+        error("presents is true, false or a whole number 0-10, got " .. tostring(v), 0)
+    end
+    return v
+end
+
+-- a seeded pile: back row, stacked ones, then the front row
+local function presents(s, n, cx, ground, r)
+    local placed = {}
+    for i = 1, n do
+        local slot = GIFT_SLOTS[i]
+        local kind = r()
+        local w, h
+        if slot[2] == 3 then w, h = r(16, 20), r(11, 14)
+        elseif kind < 0.3 then w, h = r(22, 28), r(28, 34)       -- tall
+        elseif kind < 0.6 then w, h = r(32, 40), r(13, 17)       -- flat
+        else w, h = r(26, 32), r(20, 26) end
+        placed[i] = { x = cx + slot[1] + r(-3, 3), row = slot[2], w = round(w), h = round(h),
+            color = GIFT_COLORS[math.floor(r(1, #GIFT_COLORS + 0.999))],
+            ribbon = GIFT_RIBBONS[math.floor(r(1, #GIFT_RIBBONS + 0.999))] }
+    end
+    -- one round present in a pile of five or more
+    if n >= 5 then placed[4].kind, placed[4].w, placed[4].h = "round", 24, 26 end
+    local base = {}
+    for _, row in ipairs({ 1, 3, 2 }) do
+        for i, g in ipairs(placed) do
+            if g.row == row then
+                local y = row == 2 and ground + 8 or ground + 1
+                if row == 3 then
+                    -- on the back present under it
+                    for _, q in ipairs(placed) do
+                        if q.row == 1 and math.abs(q.x - g.x) < 10 then y = base[q] - q.h + 1 end
+                    end
+                end
+                base[g] = y
+                present(s, round(g.x), round(y), g.w, g.h, g.color, g.ribbon, g.kind)
+            end
+        end
+    end
 end
 
 local function snowfall(s, size, speed, rate, max, alpha)
@@ -412,7 +480,7 @@ plugin:widget("tree", {
         bauble_colors = { type = "list" },
         topper = { type = "string", default = "star" },
         garland = { type = "bool", default = true },
-        presents = { type = "bool", default = true },
+        presents = { type = "value" },               -- true (the default pile), false, or 0-10
         snow = { type = "bool", default = true },
         countdown = { type = "bool", default = true },
         sky = { type = "color", default = "#1b2f57" },
@@ -555,11 +623,8 @@ plugin:widget("tree", {
         -- the ground, presents and the snow in front
         s:path{ d = "M0 " .. groundY .. " C70 " .. (groundY - 10) .. " 170 " .. (groundY + 6) .. " " .. W .. " " .. (groundY - 6) ..
             " L" .. W .. " " .. H .. " L0 " .. H .. "Z", fill = { linear = { 0, groundY - 10, 0, H }, stops = { { 0, "#eef4fa" }, { 1, "#bfd0e2" } } } }
-        if o.presents then
-            present(s, cx - 44, groundY + 4, 26, 19, "#8e2a33", "#c9a54a")
-            present(s, cx + 38, groundY + 6, 30, 22, "#2a4470", "#d5dae2")
-            present(s, cx + 66, groundY + 8, 18, 13, "#b0873e", "#7d2530")
-        end
+        local nGifts = giftCount(o.presents)
+        if nGifts > 0 then presents(s, nGifts, cx, groundY, rng(o.seed + 31)) end
         if o.snow then snowfall(s, 2, 16, 2.5, 30, "e0") end
 
         if o.countdown then

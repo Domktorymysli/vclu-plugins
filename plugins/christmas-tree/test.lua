@@ -239,6 +239,27 @@ check("baubles in every third, most low down", thirds[1] >= 1 and thirds[2] >= 2
 check("the same seed draws the same", baublesOf(3) == baublesOf(3))
 check("another seed draws another", baublesOf(3) ~= baublesOf(4))
 
+-- presents: a pile of 7 by default, true/false or a count
+local function giftsOf(o)
+    local n, low = 0, 0
+    for _, x in ipairs(env.drawWidget("tree", o)) do
+        if x.kind == "group" and not x.a.tap and type(x.a.y) == "number" and x.a.y >= 260 then
+            n = n + 1
+            if x.a.y > low then low = x.a.y end
+        end
+    end
+    return n, low
+end
+check("7 presents by default", giftsOf({}) == 7)
+check("presents = true is the default pile", giftsOf({ presents = true }) == 7)
+check("presents = false, none", giftsOf({ presents = false }) == 0)
+check("presents = 10", giftsOf({ presents = 10 }) == 10)
+check("presents = 3", giftsOf({ presents = 3 }) == 3)
+check("presents stand above the countdown", select(2, giftsOf({ presents = 10 })) <= 326)
+for _, bad in ipairs({ 11, -1, 2.5, "dużo" }) do
+    check("refused: presents = " .. tostring(bad), env.drawWidget("tree", { presents = bad }) == nil)
+end
+
 --------------------------------------------------------------------------------
 -- Values: the drawn lights follow the house
 

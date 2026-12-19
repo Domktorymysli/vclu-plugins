@@ -58,7 +58,7 @@ Wystarczy też jedno gniazdko: `tree = choinka` i `toggle_tree` w `opts.actions`
 | `bauble_colors` | Kolory bombek po kolei, np. `{ '#d62839', '#f2b544' }`; także tokeny motywu jak `'$accent'` | czerwony, złoty, niebieski, srebrny |
 | `topper` | Na szczycie: `'star'` (gwiazda), `'tip'` (szpic), `'none'` (nic) | `'star'` |
 | `garland` | Łańcuch z koralików na gałęziach | `true` |
-| `presents` | Prezenty pod choinką | `true` |
+| `presents` | Prezenty pod choinką: `true` to stosik 7 prezentów (różne pudełka, jeden okrągły, kilka na sobie), `false` bez prezentów, albo liczba 0–10. Układ zmienia `seed` | `true` |
 | `snow` | Padający śnieg i śnieg na gałęziach | `true` |
 | `countdown` | Pod choinką: „5 dni do Wigilii”, „Jutro Wigilia!”, 24.12 „Wigilia!”, 25–26.12 „Wesołych Świąt!”. Liczone według zegara vclu, w jego strefie czasowej | `true` |
 | `sky` | Kolor nocnego nieba (`#rrggbb`); góra wychodzi ciemniejsza, dół jaśniejszy | `#1b2f57` |
