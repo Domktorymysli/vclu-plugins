@@ -178,7 +178,7 @@ end
 local function spruce(r, cx, top, bottom, density, light)
     local layers = {}
     for i = 1, #NEEDLES do layers[i] = {} end
-    local axes, frost, spots = {}, {}, {}
+    local axes, frost, spots, outer = {}, {}, {}, {}
     local step = ({ 4.4, 3.6, 3 })[density]
     local levels = ({ 11, 15, 19 })[density]
 
@@ -227,6 +227,7 @@ local function spruce(r, cx, top, bottom, density, light)
             local x1, y1 = cx + side * L * 0.5, y + r(-5, 1)
             local x2, y2 = cx + side * L, y + 3 + L * r(0.1, 0.22)
             branch(x0, y0, x1, y1, x2, y2, len, 1, true)
+            if k > levels * 0.62 then outer[#outer + 1] = { x0, y0, x1, y1, x2, y2, len, L } end
             -- side twigs off the branch, one up and out, one down
             for _, at in ipairs({ 0.38, 0.62, 0.82 }) do
                 if L > 18 then
@@ -265,6 +266,23 @@ local function spruce(r, cx, top, bottom, density, light)
             local ys = y + r(-2, 8)
             branch(xs, ys, xs + side * L * 0.5, ys - r(0, 2), xs + side * L, ys + L * r(0.15, 0.3),
                 3.5 + 3 * (y - top) / (bottom - top), 4, false)
+        end
+    end
+    -- the long lower branches: more twigs along their outer part, so their ends are as full as
+    -- the shorter ones above (same generator as the middle, after it)
+    for _, b in ipairs(outer) do
+        local x0, y0, x1, y1, x2, y2, len, L = b[1], b[2], b[3], b[4], b[5], b[6], b[7], b[8]
+        local n = math.floor(L * 0.55 / 6)
+        for j = 0, n do
+            local at = 0.45 + 0.43 * j / math.max(1, n)
+            local bx, by, tx, ty = bezier(x0, y0, x1, y1, x2, y2, at)
+            local tl = math.sqrt(tx * tx + ty * ty)
+            tx, ty = tx / tl, ty / tl
+            local down = j % 2 == 0
+            local a = math.rad(down and r(30, 55) or r(15, 35)) * (down and 1 or -1) * (tx >= 0 and 1 or -1)
+            local dx, dy = tx * math.cos(a) - ty * math.sin(a), tx * math.sin(a) + ty * math.cos(a)
+            local tw = L * r(0.1, 0.17) * (1.2 - at * 0.7) + 4
+            branch(bx, by, bx + dx * tw * 0.5, by + dy * tw * 0.5, bx + dx * tw, by + dy * tw + tw * 0.2, len * 0.8, 2, false)
         end
     end
     for i, l in ipairs(layers) do layers[i] = table.concat(l) end
