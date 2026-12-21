@@ -590,6 +590,14 @@ function M.install(opts)
     function Plugin:onInit(cb) self._init = cb end
     function Plugin:onCleanup(cb) self._cleanup = cb end
 
+    -- notifications: plugin:notify is recorded, a channel is kept for the test to call its send
+    env.notified, env.channels = {}, {}
+    function Plugin:notify(n) env.notified[#env.notified + 1] = deepCopy(n); return "n1" end
+    function Plugin:notifyChannel(name, spec)
+        env.channels[name] = spec
+        return "@vclu/" .. tostring(self.id) .. ":" .. name
+    end
+
     _G.Plugin = Plugin
 
     _G.expose = function(object, kind, exposeOpts)

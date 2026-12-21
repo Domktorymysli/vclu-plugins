@@ -8,7 +8,7 @@
 
 local telegram = Plugin:new("telegram", {
     name = "Telegram Notifications",
-    version = "1.4.1",
+    version = "1.5.0",
     description = "Telegram Bot - send and receive messages"
 })
 
@@ -307,6 +307,36 @@ function telegram:send(text, options, callback)
         if callback then callback(result, err) end
     end)
 end
+
+--------------------------------------------------------------------------------
+-- NOTIFICATION CHANNEL (vclu's Notify: the user routes people here, with their chat id)
+--------------------------------------------------------------------------------
+
+-- The notification as HTML: title in bold, body, and a link when linkBase is set
+local function notificationText(msg)
+    local text = "<b>" .. escapeHtml(msg.title) .. "</b>"
+    if type(msg.body) == "string" and msg.body ~= "" then
+        text = text .. "\n" .. escapeHtml(msg.body)
+    end
+    local base = telegram.config.linkBase
+    if type(msg.link) == "string" and type(base) == "string" and base:match("^https?://[^%s\"'<>]+$") then
+        local url = (base:gsub("/+$", "")) .. msg.link
+        text = text .. '\n<a href="' .. escapeHtml(url) .. '">Otwórz</a>'
+    end
+    return text
+end
+
+telegram:notifyChannel("telegram", {
+    label = "Telegram",
+    address = { label = "Chat id", pattern = "^-?%d+$" },
+    send = function(msg, chatId)
+        if not state.ready then return false, "bot not connected" end
+        telegram:send(notificationText(msg), { chatId = chatId, parseMode = "HTML" }, function(_, err)
+            if err then telegram:log("warn", "notification " .. tostring(msg.id) .. " not delivered: " .. tostring(err)) end
+        end)
+        return true
+    end,
+})
 
 function telegram:sendMessage(text, options, callback)
     self:send(text, options, callback)

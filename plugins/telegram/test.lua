@@ -346,4 +346,34 @@ tg6._init(tg6.config)
 tg6:send("*x*")
 check("defaultParseMode from config", env6.http[#env6.http].form.parse_mode == "MarkdownV2")
 
+--------------------------------------------------------------------------------
+-- Notification channel (vclu's Notify)
+--------------------------------------------------------------------------------
+
+local env7 = harness.install({ http = function(req)
+    if req.url:find("/getMe$") then return { status = 200, json = { ok = true, result = { username = "b" } } } end
+    if req.form and req.form.chat_id == "-1009" then return { status = 400, json = { ok = false, error_code = 400, description = "chat not found" } } end
+    return { status = 200, json = { ok = true, result = { message_id = 1 } } }
+end })
+local tg7 = dofile(here .. "/init.lua")
+local ch = env7.channels.telegram
+check("offers a channel with a chat id address", ch and ch.label == "Telegram" and ch.address.label == "Chat id"
+    and ("-100123"):match(ch.address.pattern) and not ("@kanal"):match(ch.address.pattern))
+local ok, why = ch.send({ id = "n1", title = "Pralka", body = "Gotowe" }, "42")
+check("not connected yet: false and why", ok == false and why == "bot not connected")
+tg7.config = { botToken = TOKEN, chatId = "1", enablePolling = false }
+tg7._init(tg7.config)
+ok = ch.send({ id = "n2", title = "Brama <otwarta>", body = "A & B", priority = "high", link = "/d/brama" }, "42")
+local sent = env7.http[#env7.http].form
+check("sends to the person's chat, not the default one", ok == true and sent.chat_id == "42")
+check("title bold, text escaped, no link without linkBase", sent.text == "<b>Brama &lt;otwarta&gt;</b>\nA &amp; B" and sent.parse_mode == "HTML")
+tg7.config.linkBase = "http://192.168.1.10:8080/"
+ch.send({ id = "n3", title = "Brama", link = "/d/brama" }, "42")
+check("a link with linkBase", env7.http[#env7.http].form.text == '<b>Brama</b>\n<a href="http://192.168.1.10:8080/d/brama">Otwórz</a>')
+tg7.config.linkBase = 'javascript:alert(1)"'
+ch.send({ id = "n4", title = "Brama", link = "/d/brama" }, "42")
+check("a linkBase that is not http(s) is left out", env7.http[#env7.http].form.text == "<b>Brama</b>")
+ch.send({ id = "n5", title = "x" }, "-1009")
+check("a Telegram refusal is logged with the notification's id", env7.log[#env7.log]:find("notification n5 not delivered: chat not found", 1, true) ~= nil)
+
 os.exit(harness.report())
