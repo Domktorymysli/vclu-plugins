@@ -34,6 +34,18 @@ Powiadomienia przez Telegram Bot API.
 }
 ```
 
+## Powiadomienia vclu (od vclu 1.17)
+
+Plugin daje kanał **Telegram** dla powiadomień vclu (`Notify.send`, `Cloud.notify`, `:maxOn`,
+przypomnienia kalendarza, powiadomienia innych pluginów). Na stronie **Powiadomienia** w panelu
+wybierz, kto dostaje powiadomienia przez Telegram (zwykłe, ważne albo oba) i wpisz jego
+**chat id**. Moduły nie muszą wołać `tg:send`: kanał wybierasz w panelu, nie w kodzie.
+
+- Plugin dostaje tylko powiadomienia skierowane do Telegrama i chat id tej osoby.
+- Tytuł idzie pogrubiony, treść pod nim (znaki `<`, `>` i `&` są escapowane).
+- Z `linkBase` (np. `http://192.168.1.10:8080`) powiadomienie z dashboardem ma link „Otwórz”.
+- Przyciski z aplikacji vclu działają tylko w aplikacji.
+
 ## API
 
 ```lua

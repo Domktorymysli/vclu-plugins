@@ -1,7 +1,7 @@
 {
   "id": "telegram",
   "name": "Telegram Notifications",
-  "version": "1.4.1",
+  "version": "1.5.0",
   "description": "Wysyłanie i odbieranie wiadomości przez Telegram Bot API",
   "api": 2,
   "permissions": {
@@ -12,6 +12,12 @@
       "why": {
         "pl": "api.telegram.org albo proxy, które podasz w proxyUrl",
         "en": "api.telegram.org, or the proxy you give in proxyUrl"
+      }
+    },
+    "notifyChannel": {
+      "why": {
+        "pl": "wysyła na Telegram powiadomienia, które skierujesz do niego na stronie Powiadomienia",
+        "en": "sends to Telegram the notifications you route to it on the Notifications page"
       }
     }
   },
@@ -24,7 +30,7 @@
     }
   ],
   "requires": {
-    "vclu": ">=1.13.0"
+    "vclu": ">=1.17.0"
   },
   "config": {
     "botToken": {
@@ -51,6 +57,11 @@
       "type": "string",
       "default": "HTML",
       "description": "Domyślny format wiadomości (HTML, Markdown, MarkdownV2)"
+    },
+    "linkBase": {
+      "type": "string",
+      "required": false,
+      "description": "Adres panelu vclu do linku w powiadomieniach (np. http://192.168.1.10:8080); bez niego powiadomienie idzie bez linku"
     },
     "enablePolling": {
       "type": "boolean",
