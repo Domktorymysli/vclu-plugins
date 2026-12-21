@@ -12,6 +12,7 @@
       "name": "Weather Plugin",
       "version": "1.2.0",
       "description": "Dane pogodowe z OpenWeatherMap",
+      "category": "tools",
       "author": "tytus",
       "path": "plugins/weather",
       "tags": [
@@ -33,6 +34,7 @@
       "name": "Example Plugin",
       "version": "2.3.0",
       "description": "Przykładowy plugin - szablon do tworzenia własnych pluginów",
+      "category": "tools",
       "author": "vCLU Team",
       "path": "plugins/example",
       "tags": [
@@ -54,6 +56,7 @@
       "name": "Time Sync",
       "version": "1.1.1",
       "description": "Synchronizacja czasu z internetowych serwerów czasu (WorldTimeAPI)",
+      "category": "tools",
       "author": "vCLU Team",
       "path": "plugins/time-sync",
       "tags": [
@@ -77,6 +80,7 @@
       "name": "Salda Recuperator",
       "version": "2.2.1",
       "description": "Integracja z rekuperatorem Salda - odczyt danych i sterowanie",
+      "category": "devices",
       "author": "vCLU Team",
       "path": "plugins/salda-recuperator",
       "tags": [
@@ -100,6 +104,7 @@
       "name": "Sun Position & Astronomy",
       "version": "1.1.1",
       "description": "Pozycja słońca, wschody/zachody, fazy księżyca - automatyzacja rolet",
+      "category": "tools",
       "author": "vCLU Team",
       "path": "plugins/sun-position",
       "tags": [
@@ -125,6 +130,7 @@
       "name": "Telegram Notifications",
       "version": "1.4.1",
       "description": "Powiadomienia przez Telegram Bot API",
+      "category": "notifications",
       "author": "vCLU Team",
       "path": "plugins/telegram",
       "tags": [
@@ -147,6 +153,7 @@
       "name": "Supla Power Meter",
       "version": "2.2.0",
       "description": "Integracja z licznikiem energii Supla (3-fazowy) przez Direct Links API",
+      "category": "energy",
       "author": "vCLU Team",
       "path": "plugins/supla-power-meter",
       "tags": [
@@ -171,6 +178,7 @@
       "name": "SolaX Inverter",
       "version": "1.1.0",
       "description": "Lokalny monitoring falownika SolaX przez dongle WiFi Solarman LSW-3 (odczyt status.html)",
+      "category": "energy",
       "author": "tytus",
       "path": "plugins/solax",
       "tags": [
@@ -195,6 +203,7 @@
       "name": "Modbus Gateway",
       "version": "2.2.0",
       "description": "Fabryka bramek Modbus RTU po RS485-Ethernet (Waveshare, USR, Elfin). Bramki deklarujesz w kodzie przez create(), wiec jedno vCLU obsluguje ich dowolnie wiele.",
+      "category": "devices",
       "author": "tytus",
       "path": "plugins/modbus-gateway",
       "tags": [
@@ -220,6 +229,7 @@
       "name": "Frigate NVR",
       "version": "2.1.1",
       "description": "Integracja z Frigate NVR - detekcja obiektow, statusy kamer, eventy",
+      "category": "security",
       "author": "vCLU",
       "path": "plugins/frigate",
       "tags": [
@@ -244,6 +254,7 @@
       "name": "Yamaha MusicCast",
       "version": "0.3.0",
       "description": "Amplitunery i głośniki Yamaha MusicCast przez lokalne API",
+      "category": "devices",
       "author": "vCLU",
       "path": "plugins/musiccast",
       "tags": [
@@ -265,6 +276,7 @@
       "name": "Ceny energii RCE (PSE)",
       "version": "0.2.0",
       "description": "Rynkowa cena energii (RCE) z PSE co 15 minut: dziś i jutro, ile warta jest nadwyżka w net-billingu",
+      "category": "energy",
       "author": "vCLU",
       "path": "plugins/pse-rce",
       "tags": [
@@ -286,6 +298,7 @@
       "name": "InfluxDB Metrics",
       "version": "1.2.1",
       "description": "Wysyłanie metryk do InfluxDB, Telegraf, VictoriaMetrics (line protocol)",
+      "category": "tools",
       "author": "vCLU Team",
       "path": "plugins/influx-metrics",
       "tags": [
@@ -309,6 +322,7 @@
       "name": "Tasmota",
       "version": "1.0.0",
       "description": "Przekaźniki i pomiar mocy Tasmoty przez HTTP, z kreatorem: wyszukiwanie, expose, powiązanie z wyjściami Grentona, dashboard",
+      "category": "devices",
       "author": "vCLU",
       "path": "plugins/tasmota",
       "tags": [
@@ -334,6 +348,7 @@
       "name": "Lista zakupów",
       "version": "1.0.0",
       "description": "Lista zakupów na dashboardzie, dla asystentów głosowych i agentów (akcje) oraz modułów (API Lua); bez uprawnień",
+      "category": "apps",
       "author": "vCLU",
       "path": "plugins/zakupy",
       "tags": [
@@ -357,6 +372,7 @@
       "name": "boneIO",
       "version": "0.4.0",
       "description": "Sterowniki boneIO Black przez MQTT: wszystko, co ogłaszają (wyjścia, rolety, wejścia i przyciski, czujniki, Modbus, termostaty), z kreatorem",
+      "category": "devices",
       "author": "vCLU",
       "path": "plugins/boneio",
       "tags": [
