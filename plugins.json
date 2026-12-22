@@ -465,6 +465,25 @@
         "init.lua": "c96b2e099af3ef35a8fa5ea0d87f261103c5f5590816ba0e4479e21e5038987b",
         "README.md": "f2f5660b863c0570733577720d3cf2440aa44ea6920a5fa88c58eeec0855eb0a"
       }
+    },
+    {
+      "id": "zadania",
+      "name": "Zadania",
+      "version": "1.0.0",
+      "description": "Domowe zadania, jednorazowe i powtarzalne: widgety na dashboard, akcje dla asystentów głosowych i agentów, API dla modułów; bez uprawnień",
+      "author": "vCLU",
+      "path": "plugins/zadania",
+      "tags": [
+        "tasks",
+        "chores",
+        "dashboard",
+        "widget",
+        "voice"
+      ],
+      "category": "apps",
+      "requires": {
+        "vclu": ">=1.15.0"
+      }
     }
   ]
 }

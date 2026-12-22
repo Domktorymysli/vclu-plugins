@@ -1,0 +1,115 @@
+{
+  "id": "zadania",
+  "name": "Zadania",
+  "version": "1.0.0",
+  "description": "Household jobs, one-off and repeating: dashboard widgets, actions for voice assistants and agents, an API for modules",
+  "api": 2,
+  "requires": {
+    "vclu": ">=1.15.0"
+  },
+  "permissions": {},
+  "author": "vCLU",
+  "license": "MIT",
+  "files": [
+    "init.lua",
+    "README.md"
+  ],
+  "docs": [
+    {
+      "title": "README",
+      "file": "README.md"
+    }
+  ],
+  "tags": [
+    "tasks",
+    "chores",
+    "dashboard",
+    "widget",
+    "voice"
+  ],
+  "actions": [
+    {
+      "name": "add",
+      "description": {
+        "pl": "Dodaj zadanie domowe. Dzień, godzinę i powtarzanie podaj w tym samym tekście: „podlać kwiaty co niedziela”, „dentysta jutro o 15”, „wymienić filtr co 3 miesiące”. Bez dnia zadanie jest na dziś. Istniejącego nie dubluje.",
+        "en": "Add a household job. Put the day, time and repetition in the same Polish text: \"podlać kwiaty co niedziela\", \"dentysta jutro o 15\", \"wymienić filtr co 3 miesiące\". Without a day it is for today. An existing job is not duplicated."
+      },
+      "params": {
+        "task": {
+          "type": "string",
+          "required": true,
+          "description": {
+            "pl": "Co i kiedy, jedno zadanie, np. „podlać kwiaty co niedziela rano”.",
+            "en": "What and when, one job, in Polish, e.g. \"podlać kwiaty co niedziela rano\"."
+          }
+        }
+      }
+    },
+    {
+      "name": "done",
+      "description": {
+        "pl": "Oznacz zadanie jako zrobione („podlałem kwiaty”). Powtarzalne wróci w następnym terminie.",
+        "en": "Mark a job as done (\"I watered the plants\"). A repeating one comes back on its next day."
+      },
+      "params": {
+        "task": {
+          "type": "string",
+          "required": true,
+          "description": {
+            "pl": "Nazwa zadania tak, jak ją powiedział użytkownik, np. „kwiaty”. Wystarczy fragment, jeśli pasuje do jednego zadania.",
+            "en": "The job's name as the user said it, in Polish, e.g. \"kwiaty\". A part is enough when it matches one job."
+          }
+        }
+      }
+    },
+    {
+      "name": "postpone",
+      "description": {
+        "pl": "Odłóż zadanie na później. Bez podanego dnia: na jutro.",
+        "en": "Put a job off. Without a day: to tomorrow."
+      },
+      "params": {
+        "task": {
+          "type": "string",
+          "required": true,
+          "description": {
+            "pl": "Nazwa zadania tak, jak ją powiedział użytkownik, np. „kwiaty”. Wystarczy fragment, jeśli pasuje do jednego zadania.",
+            "en": "The job's name as the user said it, in Polish, e.g. \"kwiaty\". A part is enough when it matches one job."
+          }
+        },
+        "to": {
+          "type": "string",
+          "description": {
+            "pl": "Na kiedy: „jutro”, „w sobotę”, „za 3 dni”, „24 grudnia”.",
+            "en": "To when, in Polish: \"jutro\", \"w sobotę\", \"za 3 dni\", \"24 grudnia\"."
+          }
+        }
+      }
+    },
+    {
+      "name": "list",
+      "description": {
+        "pl": "Co jest do zrobienia. Zwraca zadania na dziś (z zaległymi), gotowe zdanie do przeczytania (text) i późniejsze (later).",
+        "en": "What is there to do. Returns today's jobs (late ones included), a ready Polish sentence to read out (text) and the later ones (later)."
+      }
+    },
+    {
+      "name": "remove",
+      "description": {
+        "pl": "Usuń zadanie na stałe, powtarzalne razem ze wszystkimi terminami. Gdy ktoś je zrobił, użyj done.",
+        "en": "Remove a job for good, a repeating one with all its days. When somebody did it, use done."
+      },
+      "params": {
+        "task": {
+          "type": "string",
+          "required": true,
+          "description": {
+            "pl": "Nazwa zadania tak, jak ją powiedział użytkownik, np. „kwiaty”. Wystarczy fragment, jeśli pasuje do jednego zadania.",
+            "en": "The job's name as the user said it, in Polish, e.g. \"kwiaty\". A part is enough when it matches one job."
+          }
+        }
+      },
+      "confirm": true
+    }
+  ]
+}
