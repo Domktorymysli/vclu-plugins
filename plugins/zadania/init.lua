@@ -77,8 +77,9 @@ local function civil(day)
     return y, m, d
 end
 
+-- The house's day: os.date counts in the server's zone, often UTC
 local function today()
-    local t = os.date("*t")
+    local t = datetime.now()
     return dayOf(t.year, t.month, t.day)
 end
 
@@ -493,7 +494,7 @@ end
 local function prune()
     local now = today()
     for i = #finished, 1, -1 do
-        if finished[i].day ~= now then table.remove(finished, i) end
+        if finished[i].day < now then table.remove(finished, i) end
     end
 end
 
@@ -642,7 +643,7 @@ end
 local function complete(t)
     local _, i = byId(t.id)
     prune()
-    finished[#finished + 1] = { id = newId(), day = today(), at = os.date("%H:%M"), task = copy(t) }
+    finished[#finished + 1] = { id = newId(), day = today(), at = datetime.now().time:sub(1, 5), task = copy(t) }
     if t.every then
         t.due = nextDue(t)
         t.anchor = t.due
@@ -1205,9 +1206,8 @@ plugin:widget("edytor", {
 })
 
 plugin:onInit(function()
-    restore()
-    prune()
-    plugin:log("info", #tasks .. " tasks, " .. plugin:pending().count .. " for today")
+    restore() -- plugins start before modules/init.lua sets the house's zone: nothing here asks for the day
+    plugin:log("info", #tasks .. " tasks")
 end)
 
 plugin:onCleanup(function()

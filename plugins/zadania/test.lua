@@ -11,7 +11,14 @@ local check = harness.check
 local realDate, realTime = os.date, os.time
 local clock = realTime({ year = 2026, month = 12, day = 22, hour = 18 })
 os.time = function(t) if t then return realTime(t) end return clock end
-os.date = function(f, t) return realDate(f, t or clock) end
+os.date = function() error("os.date is in the server's zone") end
+-- The house's zone; os.date is the server's (UTC on many), an hour behind: the plugin does not use it
+_G.datetime = {
+    now = function()
+        local t = realDate("*t", clock)
+        return { year = t.year, month = t.month, day = t.day, time = realDate("%H:%M:%S", clock) }
+    end,
+}
 local function at(y, m, d, h) clock = realTime({ year = y, month = m, day = d, hour = h or 12 }) end
 
 local TASK = { type = "string", required = true }
