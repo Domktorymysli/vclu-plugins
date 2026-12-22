@@ -7,26 +7,30 @@ Needs vclu 1.15 or newer.
 
 ## Dashboard
 
-A plugin cannot put its own scenes on its own dashboard yet, so paste this module:
+Whoever sets the house up pastes this module once; the household then does everything in the vclu app.
+(A plugin cannot put its own scenes on its own dashboard yet.)
 
 ```lua
 local zadania = Plugin.getPlugin("@vclu/zadania")
 
-Dashboard.new("zadania"):name("Zadania"):icon("check2-square"):poll(2)
+Dashboard.new("zadania"):name("Zadania"):icon("check2-square"):poll(2):remote()
   :section("Dziś", "check2-square")
     :input("nowe", "Co trzeba zrobić?", "plus-lg", function(text) return zadania:submit(text) end,
         { placeholder = "podlać kwiaty co niedziela" })
     :widget("zadania.dzis", "dzis", "Dziś")
     :widget("zadania.edytor", "edytor", "Zadanie")
 :build()
+
+zadania:action("*"):remote()    -- voice in the app
 ```
 
 - **zadania.dzis**: late and today's jobs, what was done today, then what comes. The circle ticks a
   job off (a second tap takes it back), *Jutro* puts it off, its name opens it in the editor.
   Option `rows` (3 to 12, default 6).
 - **zadania.edytor**: ready jobs to add with one tap; with a job open, blocks for the day, the
-  repetition and the time of day, a new name, delete. Option `ready`: 1 to 8 texts, as typed in the field:
-  `{ ready = { "Podlej kwiaty co niedziela", "Wystaw śmieci co środa wieczorem" } }`.
+  repetition and the time of day, a new name, delete. *Do gotowych* keeps the open job as a ready one,
+  *Zmień* takes ready ones off. Option `ready`: the ready jobs to start with, 1 to 8 texts as typed in
+  the field, until somebody changes them on the screen.
 
 One job is open in the editor at a time, on every screen; it closes after 3 minutes without a touch.
 
@@ -47,13 +51,10 @@ comes back on its next day once it is done.
 
 ## Voice
 
-Typing by voice works at once: the microphone of the phone's keyboard in the text field. Assistants
-and agents have the actions `add`, `done`, `postpone`, `list` and `remove` (asks first): on the home
-network through vclu's MCP. To let the vclu app's voice use them, allow it in a module:
-
-```lua
-Plugin.getPlugin("@vclu/zadania"):action("*"):remote()
-```
+With the last line of the module, voice in the vclu app has the actions `add`, `done`, `postpone`, `list`
+and `remove` (asks first): "dodaj zadanie podlać kwiaty co niedziela", "podlałem kwiaty", "co mam dziś do
+zrobienia". Agents have them through vclu's MCP. The microphone of the phone's keyboard works in the text
+field too.
 
 ## From the house
 

@@ -66,6 +66,9 @@ for text, want in pairs({
     ["co kupić Oli"] = "Co kupić Oli @0",
     ["żelazko oddać"] = "Żelazko oddać @0",
     ["jutro"] = "Jutro @0",
+    ["przypomnij mi jutro, żeby podlać kwiaty"] = "Podlać kwiaty @1",
+    ["dodaj zadanie wystaw śmieci w środę wieczorem"] = "Wystaw śmieci @1 wieczorem",
+    ["trzeba umyć okna w sobotę"] = "Umyć okna @4",
     ["raport 31 lutego"] = "Raport 31 lutego @0",
 }) do
     local got = one(text)
@@ -193,9 +196,11 @@ end)())
 at(2026, 12, 22, 18)
 reset()
 local act = editor.actions
-check("the editor is closed", editor.values({}).editing == false and act.when({}, "today") == nil)
+local OPT = { ready = { "Odkurz co sobota", "Zmień pościel co 2 tygodnie" } }
+local function ev() return editor.values(OPT) end
+check("the editor is closed", ev().editing == false and act.when({}, "today") == nil)
 check("the text field adds and opens it", plugin:submit("podlać kwiaty co niedziela") == "Dodano: Podlać kwiaty, co niedzielę, najbliżej w niedzielę."
-    and editor.values({}).label == "Podlać kwiaty" and editor.values({}).d7 == true and editor.values({}).rep == "week")
+    and ev().label == "Podlać kwiaty" and ev().d7 == true and ev().rep == "week")
 act.day({}, 3)
 check("weekly: a day more", plugin:items()[1].rule == "co środę i niedzielę" and plugin:items()[1].day == 1)
 act.day({}, 7)
@@ -206,23 +211,59 @@ act.hour({}, "wieczor")
 check("monthly, in the evening", plugin:items()[1].rule == "co miesiąc" and plugin:items()[1].time == "wieczorem")
 act.rep({}, "once")
 act.day({}, 5)
-check("once, on Friday", plugin:items()[1].rule == nil and plugin:items()[1].day == 3 and editor.values({}).d5 == true)
+check("once, on Friday", plugin:items()[1].rule == nil and plugin:items()[1].day == 3 and ev().d5 == true)
 act.when({}, "weekend")
-check("at the weekend", editor.values({}).when == "weekend" and plugin:items()[1].day == 4)
+check("at the weekend", ev().when == "weekend" and plugin:items()[1].day == 4)
 act.rename({})
 check("rename through the text field", plugin:submit("podlać storczyki") == "Nowa nazwa: Podlać storczyki"
-    and #plugin:items() == 1 and editor.values({}).rename == false)
+    and #plugin:items() == 1 and ev().rename == false)
 act.remove({})
-check("delete asks", #plugin:items() == 1 and editor.values({}).sure == true)
+check("delete asks", #plugin:items() == 1 and ev().sure == true)
 act.when({}, "today")
-check("another tap forgets the question", editor.values({}).sure == false)
+check("another tap forgets the question", ev().sure == false)
 act.remove({})
 act.remove({})
-check("then deletes", #plugin:items() == 0 and editor.values({}).editing == false)
-act.ready({ ready = { "Odkurz co sobota" } }, 1)
-check("a ready job in one tap, open to change", plugin:items()[1].rule == "co sobotę" and editor.values({}).editing)
+check("then deletes", #plugin:items() == 0 and ev().editing == false)
+act.ready(OPT, 1)
+check("a ready job in one tap, open to change", plugin:items()[1].rule == "co sobotę" and ev().editing)
 clock = clock + 181
-check("the editor closes by itself", editor.values({}).editing == false)
+check("the editor closes by itself", ev().editing == false)
+
+v = ev()
+check("ready jobs from the option", v.q1_label == "Odkurz" and v.q1_sub == "co sobotę" and v.q2_sub == "co 2 tygodnie" and v.q3_on == false)
+act.ready(OPT, 1)
+check("an added tile is kept ready as it is", ev().kept == "same")
+act.hour({}, "rano")
+check("changed: the tile can follow", ev().kept == "other" and act.keep(OPT) == "Zmieniono w gotowych" and ev().kept == "same")
+plugin:submit("tabletka dla psa codziennie")
+check("an own job becomes a tile", ev().kept == "no" and act.keep(OPT) == "Dodano do gotowych")
+act.close({})
+v = ev()
+check("the tiles changed on the phone", v.q1_sub == "co sobotę · rano" and v.q3_label == "Tabletka dla psa" and v.q3_sub == "codziennie")
+act.tidy({})
+act.ready(OPT, 2)
+check("tidying takes a tile off and adds no job", ev().q2_label == "Tabletka dla psa" and #plugin:items() == 2 and ev().tidy)
+act.tidy({})
+plugin._init({})
+check("tiles kept over a restart", ev().q2_label == "Tabletka dla psa" and ev().q3_on == false)
+act.ready(OPT, 9)
+for i = 1, 6 do plugin:submit("k" .. i) act.keep(OPT) end
+plugin:submit("k7")
+check("eight at most", act.keep(OPT):find("Jest już 8") ~= nil)
+act.close({})
+act.tidy({})
+for _ = 1, 8 do act.ready(OPT, 1) end
+check("all taken off stay off", ev().noready == true)
+act.tidy({})
+for i = 1, 7 do plugin:remove("k" .. i) end
+plugin:remove("tabletka")
+
+check("done as it is said", (function()
+    plugin:add("podlej kwiaty")
+    plugin:add("wystaw śmieci")
+    return plugin:done("podlałem kwiaty").done == "Podlej kwiaty" and plugin:done("wyrzuciłem śmieci").done == "Wystaw śmieci"
+        and plugin:done("kupiłem mleko") == nil
+end)())
 
 --------------------------------------------------------------------------------
 -- The store

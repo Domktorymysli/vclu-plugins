@@ -27,12 +27,15 @@ end
 
 local MAX_LABEL = 80    -- characters
 local MAX_TASKS = 200
+local MAX_READY = 8     -- tiles of ready jobs
 local EDIT_IDLE = 180   -- seconds without a touch after which the editor closes
 
 -- Changed in place, never reassigned: gopher-lua can lose a reassigned upvalue after a pcall
 local tasks = {}        -- { id, label, due, anchor, every, n, days, dom, part, time }
 local finished = {}     -- { id, day, at, task }: done today, with the task as it was, for undo
-local state = { next = 1, edit = nil, editAt = 0, rename = false, sure = false }
+local state = { next = 1, edit = nil, editAt = 0, rename = false, sure = false,
+    ownReady = false, tidy = false, tidyAt = 0 }
+local ready = {}        -- { label, every, n, days, part, time }: the tiles once changed on the phone
 local listeners = {}
 
 local function clear(t)
@@ -323,6 +326,18 @@ local function phrase(w, i, r)
     return 0
 end
 
+-- How a spoken job begins: "przypomnij mi jutro, żeby...", "dodaj zadanie ..."
+local function dropOpening(kept)
+    local function first() return (fold(kept[1] or ""):gsub("[,%.!;:]+$", "")) end
+    local function drop() table.remove(kept, 1) end
+    if first() == "dodaj" and fold(kept[2] or ""):match("^zadani[ea]") then drop() drop() end
+    if first() == "przypomnij" and #kept > 1 then
+        drop()
+        if first() == "mi" or first() == "nam" then drop() end
+    end
+    while #kept > 1 and (first() == "zeby" or first() == "ze" or first() == "trzeba") do drop() end
+end
+
 local function parse(text)
     local words, plain = {}, {}
     for raw in normalize(text):gmatch("%S+") do
@@ -344,6 +359,7 @@ local function parse(text)
             i, afterDay = i + 1, false
         end
     end
+    dropOpening(kept)
     local label = normalize(table.concat(kept, " ")):gsub("[,;%s]+$", "")
     if label == "" then return { label = capital(normalize(text)) } end -- only a date: it is the name
     r.label = capital(label)
@@ -456,6 +472,14 @@ local function restore()
             finished[#finished + 1] = { id = tostring(f.id), day = tonumber(f.day), at = tostring(f.at or ""), task = t }
         end
     end
+    clear(ready)
+    local own = plugin:kvGet("ready", nil)
+    state.ownReady = type(own) == "table"
+    for _, it in ipairs(state.ownReady and own or {}) do
+        local t = type(it) == "table" and #ready < MAX_READY and sane({ id = 0, due = 0, label = it.label, every = it.every,
+            n = it.n, days = it.days, part = it.part, time = it.time })
+        if t then ready[#ready + 1] = { label = t.label, every = t.every, n = t.n, days = t.days, part = t.part, time = t.time } end
+    end
     state.next = whole(plugin:kvGet("nextId", 1), 1, 2 ^ 50) or 1
 end
 
@@ -524,7 +548,20 @@ local function byKey(k)
     end
 end
 
--- A task by what was said: the same name, else the only one starting with it, else the only one having it
+-- Words two texts share, by their first four letters: "podlałem kwiaty" and "Podlej kwiaty" share one
+local function shared(a, b)
+    local stems, n = {}, 0
+    for w in a:gmatch("%w+") do
+        if #w >= 4 then stems[w:sub(1, 4)] = true end
+    end
+    for w in b:gmatch("%w+") do
+        if #w >= 4 and stems[w:sub(1, 4)] then n = n + 1 end
+    end
+    return n
+end
+
+-- A task by what was said: the same name, else the only one starting with it, else the only one
+-- having it, else the one sharing the most words with it
 local function find(text)
     if type(text) ~= "string" or key(text) == "" then return nil, "podaj nazwę zadania" end
     local k = key(text)
@@ -537,6 +574,14 @@ local function find(text)
         if at then has[#has + 1] = t end
     end
     local hits = #starts > 0 and starts or has
+    if #hits == 0 then
+        local best = 1
+        for _, t in ipairs(tasks) do
+            local n = shared(k, key(t.label))
+            if n > best then best, hits = n, {} end
+            if n == best then hits[#hits + 1] = t end
+        end
+    end
     if #hits == 1 then return hits[1] end
     if #hits == 0 then return nil, "nie ma zadania „" .. normalize(text) .. "”" end
     local names = {}
@@ -571,17 +616,24 @@ local function said(t)
     return t.label .. ", " .. (rule and (rule .. ", najbliżej " .. when) or when)
 end
 
+local addNew
+
 --- Add a job from a text: "podlać kwiaty co niedziela", "dentysta jutro o 15", "filtr co 3 miesiące".
 -- Without a day it is for today. A job of the same name is not added twice.
 -- @return table { id, added, text } or nil, error
 function plugin:add(text)
     if type(text) ~= "string" or normalize(text) == "" then return nil, "podaj, co trzeba zrobić" end
     local r = parse(text)
-    local t = byKey(key(r.label))
+    return addNew(r.label, r)
+end
+
+-- A job named label, set as r (from parse or a tile)
+function addNew(label, r)
+    local t = byKey(key(label))
     if t then return { id = t.id, added = false, text = "Już jest: " .. said(t) .. "." } end
     if #tasks >= MAX_TASKS then return nil, "za dużo zadań (" .. MAX_TASKS .. ")" end
-    t = { id = newId(), label = r.label }
-    schedule(t, r)
+    t = { id = newId(), label = label }
+    schedule(t, copy(r))
     tasks[#tasks + 1] = t
     changed()
     return { id = t.id, added = true, text = "Dodano: " .. said(t) .. "." }
@@ -906,31 +958,75 @@ plugin:widget("dzis", {
 local READY = { "Podlej kwiaty co niedziela", "Wystaw śmieci co środa wieczorem", "Odkurz co sobota",
     "Zmień pościel co 2 tygodnie", "Wstaw pranie", "Zrób zakupy", "Umyj łazienkę co sobota", "Wymień filtr co 3 miesiące" }
 
+-- The tiles: the ones kept from the phone, until then the option's texts
+local function tiles(o)
+    if state.ownReady then return ready end
+    local out = {}
+    for i, text in ipairs(o.ready) do
+        local r = parse(text)
+        out[i] = { label = r.label, every = r.every, n = r.n, days = r.days, part = r.part, time = r.time,
+            onDay = r.onDay }
+    end
+    return out
+end
+
+local function keepTiles(list)
+    local own = copy(list)
+    clear(ready)
+    for i, t in ipairs(own) do ready[i] = t end
+    state.ownReady = true
+    plugin:kvSet("ready", copy(ready))
+end
+
+-- The tile of the same name as job t and whether it is set the same
+local function tileOf(list, t)
+    for i, q in ipairs(list) do
+        if key(q.label) == key(t.label) then
+            local same = q.every == t.every and (q.n or 1) == (t.n or 1) and q.part == t.part and q.time == t.time
+                and table.concat(q.days or t.days or {}, ",") == table.concat(t.days or {}, ",")
+            return i, same
+        end
+    end
+end
+
+local function tidying()
+    if state.tidy and os.time() - state.tidyAt > EDIT_IDLE then state.tidy = false end
+    return state.tidy
+end
+
 local function drawEditor(s, o)
-    if #o.ready < 1 or #o.ready > 8 then error("ready is a list of 1 to 8 texts", 0) end
+    if #o.ready < 1 or #o.ready > MAX_READY then error("ready is a list of 1 to " .. MAX_READY .. " texts", 0) end
+    for i, text in ipairs(o.ready) do
+        if type(text) ~= "string" or normalize(text) == "" then error("ready[" .. i .. "] is a text, as typed in the field", 0) end
+    end
     s:size(W, 344)
 
     local idle = s:group{ show = pick("editing", true, false, true) }
     idle:text{ x = PAD, y = 24, text = "Gotowe zadania", size = 17, weight = 700, align = "left" }
-    idle:text{ x = PAD, y = 45, text = "Dotknij, żeby dodać", size = 12, fill = "$text2", align = "left" }
+    idle:text{ x = PAD, y = 45, text = pick("tidy", true, "Dotknij, żeby usunąć z gotowych", "Dotknij, żeby dodać"), size = 12,
+        fill = pick("tidy", true, "$danger", "$text2"), align = "left" }
+    chip(idle, { x = W - PAD - 84, y = 14, w = 84, h = 30, action = "tidy", text = pick("tidy", true, "Koniec", "Zmień"),
+        label = "Zmień gotowe zadania", name = "tidy", when = true, size = 12 })
+    idle:text{ x = W / 2, y = 180, text = "Otwórz zadanie i dotknij „Do gotowych”", size = 13, fill = "$text2",
+        show = Draw.bind("noready") }
     local cw = (W - 2 * PAD - 8) / 2
-    for i, text in ipairs(o.ready) do
-        if type(text) ~= "string" or normalize(text) == "" then error("ready[" .. i .. "] is a text, as typed in the field", 0) end
-        local r = parse(text)
+    for i = 1, MAX_READY do
+        local k = "q" .. i .. "_"
         local g = idle:group{ x = PAD + ((i - 1) % 2) * (cw + 8), y = 64 + math.floor((i - 1) / 2) * 66, press = 0.96,
-            tap = { action = "ready", arg = i, label = "Dodaj: " .. r.label, area = { 0, 0, cw, 58 } } }
-        g:rect{ w = cw, h = 58, r = 13, fill = "$surface2", stroke = "$border", sw = 1 }
-        g:text{ x = 14, y = 21, text = r.label, size = 14, weight = 600, align = "left", maxW = cw - 44 }
-        local t = {}
-        schedule(t, r)
-        local rule = repeatText(t) or "raz"
-        if r.every == "week" and not r.days then rule = rule:gsub(",.*$", "") end -- its day is the day of the tap
-        g:text{ x = 14, y = 40, text = joined(rule, hourText(t)), size = 11, fill = "$text2", align = "left", maxW = cw - 44 }
-        g:group{ x = cw - 19, y = 29 }:path{ d = "M-6 0 H6 M0 -6 V6", stroke = "$accent", sw = 2.4, cap = "round" }
+            show = Draw.bind(k .. "on"), tap = { action = "ready", arg = i, label = Draw.bind(k .. "say"), area = { 0, 0, cw, 58 } } }
+        g:rect{ w = cw, h = 58, r = 13, fill = "$surface2", stroke = pick("tidy", true, "$danger/88", "$border"), sw = 1 }
+        g:text{ x = 14, y = 21, text = Draw.bind(k .. "label"), size = 14, weight = 600, align = "left", maxW = cw - 44 }
+        g:text{ x = 14, y = 40, text = Draw.bind(k .. "sub"), size = 11, fill = "$text2", align = "left", maxW = cw - 44 }
+        g:group{ x = cw - 19, y = 29, show = pick("tidy", true, false, true) }
+            :path{ d = "M-6 0 H6 M0 -6 V6", stroke = "$accent", sw = 2.4, cap = "round" }
+        g:group{ x = cw - 19, y = 29, show = Draw.bind("tidy") }
+            :path{ d = "M-5 -5 L5 5 M5 -5 L-5 5", stroke = "$danger", sw = 2.4, cap = "round" }
     end
 
     local e = s:group{ show = Draw.bind("editing") }
-    e:text{ x = PAD, y = 24, text = Draw.bind("label"), size = 18, weight = 700, align = "left", maxW = W - 2 * PAD }
+    e:text{ x = PAD, y = 24, text = Draw.bind("label"), size = 18, weight = 700, align = "left", maxW = 244 }
+    chip(e, { x = W - PAD - 116, y = 10, w = 116, h = 30, action = "keep", name = "kept", when = "same", size = 12,
+        text = Draw.bind("kept", { map = { same = "W gotowych", other = "Zapisz zmianę", ["else"] = "Do gotowych" } }) })
     e:text{ x = PAD, y = 47, text = Draw.bind("sum"), size = 13, fill = "$accent", align = "left", maxW = W - 2 * PAD }
 
     local function title(y, text)
@@ -956,11 +1052,27 @@ local function drawEditor(s, o)
     chip(e, { x = PAD + 236, y = 298, w = W - 2 * PAD - 236, h = 32, action = "close", text = "Gotowe", fill = "$accent", ink = "$onAccent" })
 end
 
-local function editorValues()
+local function editorValues(o)
     local t = edited()
-    if not t then return { editing = false } end
+    local list = tiles(o)
+    if not t then
+        local v = { editing = false, tidy = tidying(), noready = #list == 0 }
+        for i = 1, MAX_READY do
+            local k, q = "q" .. i .. "_", list[i]
+            v[k .. "on"] = q ~= nil
+            if q then
+                local rule = repeatText({ every = q.every, n = q.n, days = q.days or { 1 } }) or "raz"
+                if q.every == "week" and not q.days then rule = rule:gsub(",.*$", "") end -- its day is the day of the tap
+                v[k .. "label"], v[k .. "sub"] = q.label, joined(rule, hourText(q))
+                v[k .. "say"] = (v.tidy and "Usuń z gotowych: " or "Dodaj: ") .. q.label
+            end
+        end
+        return v
+    end
+    local at, same = tileOf(list, t)
     local diff = t.due - today()
-    local v = { editing = true, label = t.label, sure = state.sure, rename = state.rename }
+    local v = { editing = true, label = t.label, sure = state.sure, rename = state.rename,
+        kept = at and (same and "same" or "other") or "no" }
     v.sum = state.rename and "Wpisz nową nazwę w polu tekstowym"
         or joined(dayText(t.due), hourText(t), repeatText(t))
     v.when = (diff <= 0 and "today") or (diff == 1 and "tomorrow") or (diff == 7 and "week")
@@ -995,10 +1107,39 @@ plugin:widget("edytor", {
     values = editorValues,
     actions = {
         ready = function(o, i)
-            local r, err = plugin:add(o.ready[i])
-            if not r then return err end
-            openEditor(r.id)
-            return r.text
+            local list = tiles(o)
+            local q = list[i]
+            if not q then return end
+            if tidying() then
+                table.remove(list, i)
+                keepTiles(list)
+                state.tidyAt = os.time()
+                return
+            end
+            local t, err = addNew(q.label, q)
+            if not t then return err end
+            openEditor(t.id)
+            return t.text
+        end,
+        tidy = function()
+            state.tidy, state.tidyAt = not tidying(), os.time()
+        end,
+        -- the open job as a tile: added, changed to how it is set now, or taken off
+        keep = function(o)
+            local t = edited()
+            if not t then return end
+            state.editAt, state.sure = os.time(), false
+            local list = tiles(o)
+            local at, same = tileOf(list, t)
+            if at and same then
+                table.remove(list, at)
+                keepTiles(list)
+                return "Usunięto z gotowych"
+            end
+            if not at and #list >= MAX_READY then return "Jest już " .. MAX_READY .. " gotowych. Najpierw usuń któreś przez „Zmień”" end
+            list[at or #list + 1] = { label = t.label, every = t.every, n = t.n, days = t.days, part = t.part, time = t.time }
+            keepTiles(list)
+            return at and "Zmieniono w gotowych" or "Dodano do gotowych"
         end,
         when = edit(function(t, w)
             local now = today()
@@ -1050,7 +1191,9 @@ plugin:widget("edytor", {
         close = function() closeEditor() end,
     },
     strings = { en = {
-        ["Gotowe zadania"] = "Ready jobs", ["Dotknij, żeby dodać"] = "Tap to add",
+        ["Gotowe zadania"] = "Ready jobs", ["Dotknij, żeby usunąć z gotowych"] = "Tap to take off", ["Zmień"] = "Change", ["Koniec"] = "Finish",
+        ["Zmień gotowe zadania"] = "Change the ready jobs", ["Otwórz zadanie i dotknij „Do gotowych”"] = "Open a job and tap \"Keep ready\"",
+        ["Do gotowych"] = "Keep ready", ["W gotowych"] = "Kept ready", ["Zapisz zmianę"] = "Save change", ["Dotknij, żeby dodać"] = "Tap to add",
         ["KIEDY"] = "WHEN", ["Dziś"] = "Today", ["Jutro"] = "Tomorrow", ["Weekend"] = "Weekend", ["Za tydzień"] = "In a week",
         ["POWTARZAJ"] = "REPEAT", ["Raz"] = "Once", ["Codziennie"] = "Daily", ["Co tydzień"] = "Weekly", ["Co miesiąc"] = "Monthly",
         ["DZIEŃ"] = "DAY", ["Pn"] = "Mo", ["Wt"] = "Tu", ["Śr"] = "We", ["Cz"] = "Th", ["Pt"] = "Fr", ["So"] = "Sa", ["Nd"] = "Su",
