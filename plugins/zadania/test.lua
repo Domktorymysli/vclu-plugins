@@ -77,6 +77,35 @@ for text, want in pairs({
     ["dodaj zadanie wystaw śmieci w środę wieczorem"] = "Wystaw śmieci @1 wieczorem",
     ["trzeba umyć okna w sobotę"] = "Umyć okna @4",
     ["raport 31 lutego"] = "Raport 31 lutego @0",
+    -- found in review
+    ["Śmieci co poniedziałek"] = "Śmieci @6 co poniedziałek",
+    ["dentysta jutro o 7 wieczorem"] = "Dentysta @1 19:00",
+    ["zadzwonić o 3 po południu"] = "Zadzwonić @0 15:00",
+    ["leki o 7 rano"] = "Leki @0 07:00",
+    ["paszport 5 stycznia 2028"] = "Paszport @379",
+    ["paszport 5 stycznia 2028 roku o 9"] = "Paszport @379 09:00",
+    ["raport 5 stycznia 2020"] = "Raport 5 stycznia 2020 @0",
+    ["co poniedziałek, środę i piątek siłownia"] = "Siłownia @1 co poniedziałek, środę i piątek",
+    ["w poniedziałki, środy i piątki siłownia"] = "Siłownia @1 co poniedziałek, środę i piątek",
+    ["co tydzień w poniedziałek i czwartek podlać"] = "Podlać @2 co poniedziałek i czwartek",
+    ["w poniedziałek i czwartek podlać co 2 tygodnie"] = "Podlać @2 co 2 tygodnie, w poniedziałek i czwartek",
+    ["we wtorek i piątek wynieść szkło"] = "Wynieść szkło @0 co wtorek i piątek",
+    ["w niedziele odkurzyć"] = "Odkurzyć @5 co niedzielę",
+    ["w niedzielę odkurzyć"] = "Odkurzyć @5",
+    ["w każdą sobotę odkurzyć"] = "Odkurzyć @4 co sobotę",
+    ["co miesiąc 10 zapłacić czynsz"] = "Zapłacić czynsz @19 co miesiąc",
+    ["zapłacić czynsz co miesiąc 10."] = "Zapłacić czynsz @19 co miesiąc",
+    ["czynsz 10 każdego miesiąca"] = "Czynsz @19 co miesiąc",
+    ["co miesiąc 2 książki przeczytać"] = "2 książki przeczytać @31 co miesiąc",
+    ["zapytać o 5 rzeczy"] = "Zapytać o 5 rzeczy @0",
+    ["zadzwonić o 15 do babci"] = "Zadzwonić do babci @0 15:00",
+    ["przypomnij mi o 8 wziąć tabletkę"] = "Wziąć tabletkę @0 08:00",
+    ["tort na 24 grudnia"] = "Tort @2",
+    ["oddać książkę do 5 stycznia"] = "Oddać książkę @14",
+    ["ze strychu przynieść bombki"] = "Ze strychu przynieść bombki @0",
+    ["przypomnij mi, że jutro dentysta"] = "Dentysta @1",
+    ["przypomnij mi, żeby zadzwonić do administracji w sprawie cieknącego kranu w łazience na piętrze pojutrze o 15"]
+        = "Zadzwonić do administracji w sprawie cieknącego kranu w łazience na piętrze @2 15:00",
 }) do
     local got = one(text)
     check(text .. (got == want and "" or " -> " .. got), got == want)
@@ -178,15 +207,15 @@ local v = values()
 check("today first, then later", v.r1_label == "Wystaw plastik" and v.r1_kind == "open" and v.r2_kind == "later"
     and v.r2_sub == "niedziela · co niedzielę" and v.r3_on == false and v.sum == "Została 1 sprawa")
 check("the date", v.date == "Wtorek, 22 grudnia")
-today.actions.toggle({}, v.r1_id)
+today.actions.toggle({}, v.r1_arg)
 v = values()
 check("a tap does it, it stays crossed off", v.r1_kind == "done" and v.r1_sub == "zrobione 18:00" and v.clear and v.part == 1)
-today.actions.toggle({}, v.r1_id)
+today.actions.toggle({}, v.r1_arg)
 check("a second tap takes it back", values().r1_kind == "open" and values().r1_label == "Wystaw plastik")
-today.actions.toggle({}, v.r2_id)
+today.actions.toggle({}, v.r2_arg)
 v = values()
 check("a repeating one done early is not twice due", v.r2_kind == "done" and plugin:items()[2].when == "3 stycznia 2027")
-today.actions.toggle({}, v.r2_id)
+today.actions.toggle({}, v.r2_arg)
 check("and comes back to its day", plugin:items()[2].day == 5)
 today.actions.tomorrow({}, values().r1_id)
 check("put off to tomorrow", values().r1_sub == "jutro" and values().clear)
@@ -205,63 +234,67 @@ reset()
 local act = editor.actions
 local OPT = { ready = { "Odkurz co sobota", "Zmień pościel co 2 tygodnie" } }
 local function ev() return editor.values(OPT) end
-check("the editor is closed", ev().editing == false and act.when({}, "today") == nil)
+-- Taps as a phone sends them: with what its screen shows
+local function tap(name, value) return act[name](OPT, ev().id .. ":" .. value) end
+local function tile(i) return act.ready(OPT, ev()["q" .. i .. "_arg"]) end
+local function keep() return act.keep(OPT, ev().keep) end
+local function remove() return act.remove(OPT, ev().rm) end
+check("the editor is closed", ev().editing == false and act.when({}, "999:today") == "Tego zadania już nie ma")
 check("the text field adds and opens it", plugin:submit("podlać kwiaty co niedziela") == "Dodano: Podlać kwiaty, co niedzielę, najbliżej w niedzielę."
     and ev().label == "Podlać kwiaty" and ev().d7 == true and ev().rep == "week")
-act.day({}, 3)
+tap("day", "3")
 check("weekly: a day more", plugin:items()[1].rule == "co środę i niedzielę" and plugin:items()[1].day == 1)
-act.day({}, 7)
-act.day({}, 3)
+tap("day", "7")
+tap("day", "3")
 check("weekly: a day less, the last stays", plugin:items()[1].rule == "co środę")
-act.rep({}, "month")
-act.hour({}, "wieczor")
+tap("rep", "month")
+tap("hour", "wieczor")
 check("monthly, in the evening", plugin:items()[1].rule == "co miesiąc" and plugin:items()[1].time == "wieczorem")
-act.rep({}, "once")
-act.day({}, 5)
+tap("rep", "once")
+tap("day", "5")
 check("once, on Friday", plugin:items()[1].rule == nil and plugin:items()[1].day == 3 and ev().d5 == true)
-act.when({}, "weekend")
+tap("when", "weekend")
 check("at the weekend", ev().when == "weekend" and plugin:items()[1].day == 4)
-act.rename({})
-check("rename through the text field", plugin:submit("podlać storczyki") == "Nowa nazwa: Podlać storczyki"
-    and #plugin:items() == 1 and ev().rename == false)
-act.remove({})
+check("rename through its own field", plugin:rename("podlać storczyki") == "„Podlać kwiaty” to teraz „Podlać storczyki”"
+    and #plugin:items() == 1 and ev().label == "Podlać storczyki")
+remove()
 check("delete asks", #plugin:items() == 1 and ev().sure == true)
-act.when({}, "today")
+tap("when", "today")
 check("another tap forgets the question", ev().sure == false)
-act.remove({})
-act.remove({})
+remove()
+remove()
 check("then deletes", #plugin:items() == 0 and ev().editing == false)
-act.ready(OPT, 1)
+tile(1)
 check("a ready job in one tap, open to change", plugin:items()[1].rule == "co sobotę" and ev().editing)
 clock = clock + 181
 check("the editor closes by itself", ev().editing == false)
 
 v = ev()
 check("ready jobs from the option", v.q1_label == "Odkurz" and v.q1_sub == "co sobotę" and v.q2_sub == "co 2 tygodnie" and v.q3_on == false)
-act.ready(OPT, 1)
+tile(1)
 check("an added tile is kept ready as it is", ev().kept == "same")
-act.hour({}, "rano")
-check("changed: the tile can follow", ev().kept == "other" and act.keep(OPT) == "Zmieniono w gotowych" and ev().kept == "same")
+tap("hour", "rano")
+check("changed: the tile can follow", ev().kept == "other" and keep() == "Zmieniono w gotowych" and ev().kept == "same")
 plugin:submit("tabletka dla psa codziennie")
-check("an own job becomes a tile", ev().kept == "no" and act.keep(OPT) == "Dodano do gotowych")
-act.close({})
+check("an own job becomes a tile", ev().kept == "no" and keep() == "Dodano do gotowych")
+tap("close", "close")
 v = ev()
 check("the tiles changed on the phone", v.q1_sub == "co sobotę · rano" and v.q3_label == "Tabletka dla psa" and v.q3_sub == "codziennie")
-act.tidy({})
-act.ready(OPT, 2)
+act.tidy(OPT, "on")
+tile(2)
 check("tidying takes a tile off and adds no job", ev().q2_label == "Tabletka dla psa" and #plugin:items() == 2 and ev().tidy)
-act.tidy({})
+act.tidy(OPT, "off")
 plugin._init({})
 check("tiles kept over a restart", ev().q2_label == "Tabletka dla psa" and ev().q3_on == false)
-act.ready(OPT, 9)
-for i = 1, 6 do plugin:submit("k" .. i) act.keep(OPT) end
+act.ready(OPT, "add:9:Nic")
+for i = 1, 6 do plugin:submit("k" .. i) keep() end
 plugin:submit("k7")
-check("eight at most", act.keep(OPT):find("Jest już 8") ~= nil)
-act.close({})
-act.tidy({})
-for _ = 1, 8 do act.ready(OPT, 1) end
+check("eight at most", keep():find("Jest już 8") ~= nil)
+tap("close", "close")
+act.tidy(OPT, "on")
+for _ = 1, 8 do tile(1) end
 check("all taken off stay off", ev().noready == true)
-act.tidy({})
+act.tidy(OPT, "off")
 for i = 1, 7 do plugin:remove("k" .. i) end
 plugin:remove("tabletka")
 
@@ -273,10 +306,143 @@ check("done as it is said", (function()
 end)())
 
 --------------------------------------------------------------------------------
+-- Several people, and names nearly right (found in review)
+--------------------------------------------------------------------------------
+
+at(2026, 12, 27, 12)
+reset()
+plugin:add("wystaw śmieci co niedziela")
+local seenArg = values().r1_arg
+today.actions.toggle({}, seenArg)
+today.actions.toggle({}, seenArg)
+check("two phones tick the same job: one occurrence", plugin:items()[1].day == 7)
+check("said twice: once", plugin:done("śmieci").text:find("Już zrobione") ~= nil and plugin:items()[1].day == 7)
+reset()
+plugin:add("a codziennie")
+seenArg = values().r1_arg
+plugin:postpone("a", "za 2 dni")
+check("a tap on a day changed meanwhile says so", today.actions.toggle({}, seenArg) == "Termin się zmienił: A, pojutrze"
+    and plugin:items()[1].day == 2)
+
+for _, c in ipairs({
+    { "kupić żarówkę", "kupiłem mleko" }, { "podlej kwiaty co niedziela", "podlałem ogród" }, { "zrób pranie", "zrobiłem zakupy" },
+    { "zadzwonić do babci", "zadzwoniłem do dentysty" }, { "wymień filtr co 3 miesiące", "wymieniłem żarówkę" },
+    { "oddać klasówkę", "las" }, { "ozdoby świąteczne", "kartki świąteczne" }, { "zrób przegląd", "przedszkole" },
+    { "daj kotu leki", "dałem psu leki" },
+}) do
+    reset()
+    plugin:add(c[1])
+    local before = plugin:items()[1].day
+    local r = plugin:done(c[2])
+    check("not ticked off: " .. c[1] .. " / " .. c[2], r == nil and #plugin:items() == 1 and plugin:items()[1].day == before)
+end
+reset()
+plugin:add("kupić żarówkę")
+check("a near name is named", select(2, plugin:done("kupiłem mleko")) == "nie ma zadania „kupiłem mleko”, podobne: Kupić żarówkę")
+check("remove wants the name", plugin:remove("kupić mleko") == nil and plugin:remove("kupiłem żarówki") == nil
+    and plugin:remove("żarówkę").removed == "Kupić żarówkę")
+for said, name in pairs({ ["zadzwoniłam do babci"] = "zadzwonić do babci", ["odkurzyłem"] = "odkurz", ["kwiaty podlane"] = "podlane kwiaty",
+    ["ŁAZIENKĘ"] = "Łazienkę umyć", ["już wyrzuciłem śmieci"] = "wyrzuć śmieci" }) do
+    reset()
+    plugin:add(name)
+    check("done: " .. said, plugin:done(said) ~= nil)
+end
+
+reset()
+plugin:submit("zapłacić rachunek")
+local bill = ev()
+plugin:submit("kupić mleko jutro")
+check("a new job never becomes a name", #plugin:items() == 2 and plugin:items()[2].label == "Kupić mleko" and plugin:items()[2].day == 1)
+act.when(OPT, bill.id .. ":week")
+check("a tap changes the job it was drawn for", plugin:items()[2].label == "Zapłacić rachunek" and plugin:items()[2].day == 7
+    and plugin:items()[1].day == 1)
+act.remove(OPT, bill.rm)
+act.remove(OPT, bill.rm)
+check("delete needs the tap on the question", #plugin:items() == 2 and ev().rm == bill.id .. ":yes")
+tap("close", "close")
+check("a name without an open job", plugin:rename("x") == false)
+check("values off the screen are refused", act.day(OPT, bill.id .. ":9") == nil and act.rep(OPT, bill.id .. ":x") == nil
+    and act.hour(OPT, true) ~= nil and #plugin:items() == 2)
+
+local function afterHour(text, y, m, d, before)
+    at(2026, 12, 22, 18)
+    reset()
+    plugin:add(text)
+    at(y, m, d)
+    if before then before() end
+    today.actions.edit({}, plugin:items()[1].id)
+    tap("hour", "rano")
+    plugin:done(plugin:items()[1].label)
+    return plugin:items()[1].when
+end
+at(2027, 1, 31)
+reset()
+plugin:add("a 31 stycznia co miesiąc")
+plugin:done("a")
+at(2027, 2, 28)
+today.actions.edit({}, plugin:items()[1].id)
+tap("hour", "rano")
+plugin:done("a")
+check("the time of day leaves the 31st", plugin:items()[1].when == "31 marca" and plugin:items()[1].time == "rano")
+check("the time of day leaves the rhythm of two weeks", afterHour("a 3 stycznia co 2 tygodnie", 2027, 1, 3, function()
+    plugin:postpone("a")
+    at(2027, 1, 4)
+end) == "17 stycznia")
+
+at(2026, 12, 22, 18)
+reset()
+plugin:add("a codziennie")
+today.actions.toggle({}, values().r1_arg)
+local doneArg = values().r1_arg
+check("done shows first", doneArg:sub(1, 1) == "f")
+plugin:postpone("a", "za 5 dni")
+today.actions.toggle({}, doneArg)
+check("undo leaves a day changed since", plugin:items()[1].day == 5 and values().r1_kind == "later")
+reset()
+plugin:add("pranie")
+today.actions.toggle({}, values().r1_arg)
+plugin:add("pranie")
+today.actions.toggle({}, values().r2_id)
+check("undo makes no second job of a name", #plugin:items() == 1 and values().r2_on == false)
+reset()
+plugin:add("a co wtorek")
+plugin:done("a")
+plugin:postpone("a", "dziś")
+plugin:done("a")
+v = values()
+today.actions.toggle({}, v.r2_id)
+today.actions.toggle({}, v.r1_id)
+check("two undone, the older first: back on the first day", plugin:items()[1].day == 0 and values().r2_on == false)
+
+reset()
+env.kv.ready = nil
+plugin._init({})
+OPT = { ready = { "Odkurz w sobotę", "Pranie", "Czynsz co miesiąc 10." } }
+local add = ev().q2_arg
+act.tidy(OPT, "on")
+act.ready(OPT, add)
+check("a tile drawn to add adds", plugin:items()[1].label == "Pranie" and ev().editing)
+tap("close", "close")
+local del = ev().q2_arg
+check("a tile taken off says so, once", act.ready(OPT, del) == "Usunięto z gotowych: Pranie" and act.ready(OPT, del) == nil
+    and ev().q2_label == "Czynsz" and ev().q3_on == false)
+act.tidy(OPT, "off")
+plugin._init({})
+tile(1)
+tap("close", "close")
+tile(2)
+check("tiles keep their day over a restart", plugin:items()[2].day == 4 and plugin:items()[3].day == 19)
+tap("close", "close")
+env.kv.ready = nil
+at(2026, 12, 22, 18)
+reset()
+
+--------------------------------------------------------------------------------
 -- The store
 --------------------------------------------------------------------------------
 
 plugin:add("jutro kot 7:30")
+plugin:add("odkurz co sobota")
 plugin:done("odkurz")
 plugin._init({})
 check("kept over a restart", #plugin:items() == 2 and plugin:items()[1].time == "07:30" and values().r1_kind == "done")
