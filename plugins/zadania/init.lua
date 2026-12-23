@@ -11,7 +11,10 @@
                 { placeholder = "podlać kwiaty co niedziela" })
             :widget("zadania.dzis", "dzis", "Dziś")
             :widget("zadania.edytor", "edytor", "Zadanie")
-            :input("nazwa", "Nowa nazwa otwartego zadania", "pencil", function(text) return zadania:rename(text) end)
+            :input("gotowe", "Nowe gotowe zadanie", "plus-lg", function(text) return zadania:addReady(text) end,
+                { placeholder = "wyprowadzić psa codziennie rano", visible = function() return not zadania:editing() end })
+            :input("nazwa", "Nowa nazwa zadania", "pencil", function(text) return zadania:rename(text) end,
+                { visible = function() return zadania:editing() end })
         :build()
 
     The house adds and ticks off jobs itself:  zadania:add("Wyjmij pranie")  zadania:done("Wyjmij pranie")
@@ -1102,6 +1105,7 @@ local READY = { "Podlej kwiaty co niedziela", "Wystaw śmieci co środa wieczore
 -- The tiles: the ones kept from the phone, until then the option's texts
 local function tiles(o)
     if state.ownReady then return ready end
+    state.texts = o.ready
     local out = {}
     for i, text in ipairs(o.ready) do
         local r = parse(text)
@@ -1117,6 +1121,31 @@ local function keepTiles(list)
     for i, t in ipairs(own) do ready[i] = t end
     state.ownReady = true
     plugin:kvSet("ready", copy(ready))
+end
+
+--- What the dashboard's field under the ready jobs sends: a new tile, or a tile's new day, time and
+-- repetition. No job is added.
+-- @return string the toast, or false, error
+function plugin:addReady(text)
+    if type(text) ~= "string" or normalize(text) == "" then return false, "Wpisz zadanie" end
+    local list = tiles({ ready = state.texts or READY })
+    local r = parse(text)
+    if r.due then return false, "Gotowe zadanie nie ma jednej daty. Napisz np. „co sobotę” albo samą nazwę" end
+    local at
+    for i, q in ipairs(list) do
+        if key(q.label) == key(r.label) then at = i end
+    end
+    if not at and #list >= MAX_READY then return false, "Jest już " .. MAX_READY .. " gotowych. Najpierw usuń któreś przez „Zmień”" end
+    list[at or #list + 1] = { label = r.label, every = r.every, n = r.n, days = r.days, dom = r.dom, onDay = r.onDay,
+        part = r.part, time = r.time }
+    keepTiles(list)
+    state.tidy = false -- the new tile is there to be tapped
+    return (at and "Zmieniono w gotowych: " or "Dodano do gotowych: ") .. r.label
+end
+
+--- Whether a job is open in the editor: for the visible of the two fields under it.
+function plugin:editing()
+    return edited() ~= nil
 end
 
 -- The tile of the same name as job t and whether it is set the same

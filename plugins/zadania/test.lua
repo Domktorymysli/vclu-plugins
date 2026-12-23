@@ -417,6 +417,22 @@ check("two undone, the older first: back on the first day", plugin:items()[1].da
 reset()
 env.kv.ready = nil
 plugin._init({})
+ev()
+act.tidy(OPT, "on")
+check("a ready job typed in", plugin:editing() == false and plugin:addReady("wyprowadzić psa codziennie rano") == "Dodano do gotowych: Wyprowadzić psa"
+    and ev().q3_label == "Wyprowadzić psa" and ev().q3_sub == "codziennie · rano" and ev().tidy == false and #plugin:items() == 0)
+check("typed again it changes", plugin:addReady("Wyprowadzić psa co sobotę") == "Zmieniono w gotowych: Wyprowadzić psa"
+    and ev().q3_sub == "co sobotę" and ev().q4_on == false)
+check("one date makes no ready job", plugin:addReady("choinka 24 grudnia") == false and plugin:addReady(" ") == false)
+plugin._init({})
+tile(3)
+check("kept, added with a tap, open to rename", plugin:items()[1].label == "Wyprowadzić psa" and plugin:editing() == true)
+tap("close", "close")
+for i = 1, 5 do plugin:addReady("g" .. i) end
+check("eight typed at most", plugin:addReady("g6") == false and plugin:addReady("g5 co wtorek") ~= false)
+reset()
+env.kv.ready = nil
+plugin._init({})
 OPT = { ready = { "Odkurz w sobotę", "Pranie", "Czynsz co miesiąc 10." } }
 local add = ev().q2_arg
 act.tidy(OPT, "on")

@@ -20,7 +20,10 @@ Dashboard.new("zadania"):name("Zadania"):icon("check2-square"):poll(2):remote()
         { placeholder = "podlać kwiaty co niedziela" })
     :widget("zadania.dzis", "dzis", "Dziś")
     :widget("zadania.edytor", "edytor", "Zadanie")
-    :input("nazwa", "Nowa nazwa otwartego zadania", "pencil", function(text) return zadania:rename(text) end)
+    :input("gotowe", "Nowe gotowe zadanie", "plus-lg", function(text) return zadania:addReady(text) end,
+        { placeholder = "wyprowadzić psa codziennie rano", visible = function() return not zadania:editing() end })
+    :input("nazwa", "Nowa nazwa zadania", "pencil", function(text) return zadania:rename(text) end,
+        { visible = function() return zadania:editing() end })
 :build()
 
 zadania:action("*"):remote()    -- voice in the app
@@ -30,7 +33,8 @@ zadania:action("*"):remote()    -- voice in the app
   job off (a second tap takes it back), *Jutro* puts it off, its name opens it in the editor.
   Option `rows` (3 to 12, default 6).
 - **zadania.edytor**: ready jobs to add with one tap; with a job open, blocks for the day, the
-  repetition and the time of day, delete. The field below it renames the open job. *Do gotowych* keeps the open job as a ready one,
+  repetition and the time of day, delete. The field below adds a ready job, or renames
+  the open one. *Do gotowych* keeps the open job as a ready one,
   *Zmień* takes ready ones off. Option `ready`: the ready jobs to start with, 1 to 8 texts as typed in
   the field, until somebody changes them on the screen.
 
