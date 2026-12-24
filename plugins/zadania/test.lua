@@ -31,9 +31,9 @@ local plugin = dofile(here .. "/init.lua")
 plugin._init({})
 
 local function reset()
-    for _, t in ipairs(plugin:items()) do plugin:remove(t.label) end
-    env.kv.finished = {}
+    env.kv.tasks, env.kv.finished = {}, {}
     plugin._init({})
+    env.widgets.dzis.actions.view({}, "dzis")
 end
 -- "Podlej kwiaty @5 co niedzielę rano"
 local function one(text)
@@ -77,6 +77,21 @@ for text, want in pairs({
     ["dodaj zadanie wystaw śmieci w środę wieczorem"] = "Wystaw śmieci @1 wieczorem",
     ["trzeba umyć okna w sobotę"] = "Umyć okna @4",
     ["raport 31 lutego"] = "Raport 31 lutego @0",
+    ["co weekend odkurzyć"] = "Odkurzyć @4 co sobotę",
+    ["w weekendy odkurzyć"] = "Odkurzyć @4 co sobotę",
+    ["kupić jedzenie na weekend"] = "Kupić jedzenie na weekend @0",
+    ["raz w tygodniu odkurzyć"] = "Odkurzyć @0 co wtorek",
+    ["raz w miesiącu filtr"] = "Filtr @31 co miesiąc",
+    ["raz na 2 tygodnie pościel"] = "Pościel @0 co 2 tygodnie, we wtorek",
+    ["raz dziennie leki"] = "Leki @0 codziennie",
+    ["co drugi wtorek szkło"] = "Szkło @0 co 2 tygodnie, we wtorek",
+    ["co drugą sobotę szkło"] = "Szkło @4 co 2 tygodnie, w sobotę",
+    ["w przyszły piątek dentysta"] = "Dentysta @10",
+    ["w ten piątek dentysta"] = "Dentysta @3",
+    ["w przyszłym tygodniu dentysta"] = "Dentysta @6",
+    ["wizyta 15.01"] = "Wizyta @24",
+    ["wizyta 15.01.2028 o 9"] = "Wizyta @389 09:00",
+    ["wizyta jutro 15.10"] = "Wizyta @1 15:10",
     -- found in review
     ["Śmieci co poniedziałek"] = "Śmieci @6 co poniedziałek",
     ["dentysta jutro o 7 wieczorem"] = "Dentysta @1 19:00",
@@ -224,9 +239,14 @@ v = values()
 check("late jobs say since when", v.r1_kind == "late" and v.r1_sub == "od 2 dni")
 check("an id that is gone does nothing", today.actions.toggle({}, "999") == nil and today.actions.toggle({}, true) == nil
     and today.actions.edit({}, "999") == nil and #plugin:items() == 2)
-check("rows that do not fit are counted", (function()
+check("rows that do not fit are on the next page", (function()
     for i = 1, 5 do plugin:add("z" .. i) end
-    return values(3).more == "i jeszcze 4"
+    local p = values(3)
+    if p.pages ~= "1 z 2" or p.next ~= "dzis:2" or p.prev ~= "" then return false end
+    today.actions.page({}, p.next)
+    local q = values(3)
+    today.actions.view({}, "dzis")
+    return q.pages == "2 z 2" and q.r1_on and q.next == "" and q.prev == "dzis:1"
 end)())
 
 at(2026, 12, 22, 18)
@@ -287,15 +307,15 @@ act.tidy(OPT, "off")
 plugin._init({})
 check("tiles kept over a restart", ev().q2_label == "Tabletka dla psa" and ev().q3_on == false)
 act.ready(OPT, "add:9:Nic")
-for i = 1, 6 do plugin:submit("k" .. i) keep() end
-plugin:submit("k7")
-check("eight at most", keep():find("Jest już 8") ~= nil)
+for i = 1, 22 do plugin:submit("k" .. i) keep() end
+plugin:submit("k23")
+check("24 at most", (keep() or ""):find("Jest już 24") ~= nil)
 tap("close", "close")
 act.tidy(OPT, "on")
-for _ = 1, 8 do tile(1) end
+for _ = 1, 24 do tile(1) end
 check("all taken off stay off", ev().noready == true)
 act.tidy(OPT, "off")
-for i = 1, 7 do plugin:remove("k" .. i) end
+for i = 1, 23 do plugin:remove("k" .. i) end
 plugin:remove("tabletka")
 
 check("done as it is said", (function()
@@ -428,8 +448,11 @@ plugin._init({})
 tile(3)
 check("kept, added with a tap, open to rename", plugin:items()[1].label == "Wyprowadzić psa" and plugin:editing() == true)
 tap("close", "close")
-for i = 1, 5 do plugin:addReady("g" .. i) end
-check("eight typed at most", plugin:addReady("g6") == false and plugin:addReady("g5 co wtorek") ~= false)
+for i = 1, 21 do plugin:addReady("g" .. i) end
+check("24 typed at most, the new one on the screen", plugin:addReady("g22") == false and plugin:addReady("g21 co wtorek") ~= false
+    and ev().tilepage == "3/3" and ev().q8_label == "G21")
+act.tiles(OPT, ev().turn)
+check("the pages of tiles go round", ev().tilepage == "1/3")
 reset()
 env.kv.ready = nil
 plugin._init({})
@@ -449,6 +472,72 @@ tap("close", "close")
 tile(2)
 check("tiles keep their day over a restart", plugin:items()[2].day == 4 and plugin:items()[3].day == 19)
 tap("close", "close")
+env.kv.ready = nil
+at(2026, 12, 22, 18)
+reset()
+
+--------------------------------------------------------------------------------
+-- Everything from the phone: views, what is not understood, two of a name, undo
+--------------------------------------------------------------------------------
+
+plugin:submit("wyprowadzić psa codziennie rano")
+plugin:submit("odkurzyć co sobota")
+plugin:submit("wymienić filtr za 5 dni")
+v = values()
+check("a new job is shown where it is", v.view == "pozniej" and v.r1_label == "Odkurzyć" and v.r2_label == "Wymienić filtr" and v.tab2 == "Później · 2")
+today.actions.view({}, "stale")
+v = values()
+check("the standing jobs", v.tab3 == "Stałe · 2" and v.r1_label == "Wyprowadzić psa" and v.r1_sub == "rano · codziennie" and v.r2_label == "Odkurzyć"
+    and v.r3_on == false)
+today.actions.toggle({}, v.r1_arg)
+check("ticked there too", values().r1_sub == "jutro · rano · codziennie")
+clock = clock + 91
+v = values()
+check("the list goes back to today", v.view == "dzis" and v.r1_kind == "done" and v.r2_kind == "later")
+today.actions.page({}, "inne:2")
+today.actions.page({}, "")
+check("a page that is not there", values().view == "dzis" and values().pages == "1 z 1")
+
+reset()
+for _, text in ipairs({ "tabletka 2 razy dziennie", "codziennie o 7 i 19 leki", "urlop od 5 do 10 stycznia", "raport 31 lutego",
+    "w ostatni piątek miesiąca raport", "kino w sobotę albo niedzielę" }) do
+    local ok, why = plugin:submit(text)
+    check("not guessed: " .. text, ok == false and why:find("Nie rozumiem terminu") ~= nil and #plugin:items() == 0)
+end
+check("nor by voice, nor as a tile", env.callAction("add", { task = "raport 32 stycznia" }) == nil and plugin:addReady("tabletka 3 razy dziennie") == false)
+plugin:submit("plan tygodnia: dzień tygodniu")
+check("sent again it is a name", plugin:submit("plan tygodnia: dzień tygodniu") ~= false and #plugin:items() == 1)
+for _, text in ipairs({ "dzieci mają lekcje", "obiad na tydzień", "Dzień Babci kwiaty", "zapłacić za prąd", "kupić od sąsiada jajka", "kupić 2 kg jabłek" }) do
+    check("a plain name: " .. text, plugin:submit(text) ~= false)
+end
+
+reset()
+plugin:add("dentysta 15 stycznia")
+check("a second one of the name on another day", plugin:add("dentysta za tydzień").added and #plugin:items() == 2)
+check("not on the same day, nor without one", plugin:add("dentysta 15 stycznia").added == false and plugin:add("dentysta").added == false
+    and plugin:add("dentysta co wtorek").added == false)
+check("remove does not choose", plugin:remove("dentysta") == nil and #plugin:items() == 2)
+check("done takes the sooner", plugin:done("dentysta") ~= nil and plugin:items()[1].when == "15 stycznia 2027" and #plugin:items() == 1)
+today.actions.view({}, "dzis")
+today.actions.toggle({}, values().r1_id)
+check("and undo brings it back beside the other", #plugin:items() == 2)
+
+reset()
+plugin:submit("umyć okna co miesiąc")
+remove()
+remove()
+v = ev()
+check("a deleted job can come back", v.undone == "Umyć okna" and act.undo(OPT, v.undo) == "Przywrócono: Umyć okna"
+    and plugin:items()[1].rule == "co miesiąc" and ev().undo == "" and act.undo(OPT, v.undo) == nil and #plugin:items() == 1)
+env.kv.ready = nil
+plugin._init({})
+act.tidy(OPT, "on")
+tile(1)
+v = ev()
+check("so can a tile, in its place", v.q1_label ~= "Odkurz" and act.undo(OPT, v.undo) ~= nil and ev().q1_label == "Odkurz")
+act.tidy(OPT, "off")
+clock = clock + 181
+check("nothing to take back later", ev().undo == "")
 env.kv.ready = nil
 at(2026, 12, 22, 18)
 reset()

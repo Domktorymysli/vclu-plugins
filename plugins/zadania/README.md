@@ -29,14 +29,16 @@ Dashboard.new("zadania"):name("Zadania"):icon("check2-square"):poll(2):remote()
 zadania:action("*"):remote()    -- voice in the app
 ```
 
-- **zadania.dzis**: late and today's jobs, what was done today, then what comes. The circle ticks a
-  job off (a second tap takes it back), *Jutro* puts it off, its name opens it in the editor.
-  Option `rows` (3 to 12, default 6).
+- **zadania.dzis**: three views: *Dziś* (late and today's jobs, what was done, then what comes), *Później*
+  and *Stałe* (every repeating job), in pages. The circle ticks a job off (a second tap takes it back),
+  *Jutro* puts it off, its name opens it in the editor. Option `rows` on a page (3 to 12, default 6).
+  The view is one for every screen; after 90 seconds without a touch it goes back to today.
 - **zadania.edytor**: ready jobs to add with one tap; with a job open, blocks for the day, the
   repetition and the time of day, delete. The field below adds a ready job, or renames
   the open one. *Do gotowych* keeps the open job as a ready one,
-  *Zmień* takes ready ones off. Option `ready`: the ready jobs to start with, 1 to 8 texts as typed in
-  the field, until somebody changes them on the screen.
+  *Zmień* takes ready ones off. Option `ready`: the ready jobs to start with, 1 to 24 texts as typed in
+  the field, until somebody changes them on the screen. A deleted job or ready one
+  can be taken back for 3 minutes (*Cofnij*).
 
 One job is open in the editor at a time, on every screen; it closes after 3 minutes without a touch.
 A tap always changes the job its screen showed, also when another phone has opened a different one.
@@ -50,11 +52,13 @@ A tap always changes the job its screen showed, also when another phone has open
 | `podlać kwiaty co niedziela rano` | every Sunday, in the morning |
 | `co wtorek i piątek wynieść szkło`, `w soboty odkurzyć` | every week on these days |
 | `zmień pościel co 2 tygodnie` | every two weeks from today |
+| `odkurzyć co weekend`, `szkło co drugi wtorek`, `okna raz w miesiącu` | as said |
 | `wymień filtr co 3 miesiące` | first in three months |
 | `co miesiąc 10. zapłacić czynsz` | every month on the 10th |
-| `choinka 24 grudnia`, `serwis za 3 dni`, `odkurzyć w sobotę` | on that day |
+| `choinka 24 grudnia`, `serwis za 3 dni`, `odkurzyć w sobotę`, `wizyta 15.01`, `dentysta w przyszły piątek` | on that day |
 
-Words it does not know stay in the name; the message and the editor show what was understood. A job not done stays on the list as late; a repeating one
+A time it does not understand ("tabletka 2 razy dziennie") is refused with a hint instead of guessed;
+sent again, it becomes a part of the name. Other words stay in the name; the message and the editor show what was understood. A job not done stays on the list as late; a repeating one
 comes back on its next day once it is done.
 
 ## Voice
@@ -67,7 +71,8 @@ field too.
 
 ## From the house
 
-A job of the same name is not added twice, so a module may repeat itself:
+A job of the same name is not added twice (only one-off ones on different days), so a module may repeat itself;
+`add` from a module does not refuse a text:
 
 ```lua
 zadania:add("Wyjmij pranie")                    -- the washing machine has finished

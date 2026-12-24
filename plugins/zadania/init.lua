@@ -32,14 +32,17 @@ end
 local MAX_LABEL = 80    -- characters
 local MAX_TEXT = 300    -- characters read from a sentence
 local MAX_TASKS = 200
-local MAX_READY = 8     -- tiles of ready jobs
+local MAX_READY = 24    -- tiles of ready jobs
+local TILES = 8         -- of them on one page
 local EDIT_IDLE = 180   -- seconds without a touch after which the editor closes
+local VIEW_IDLE = 90    -- and the list goes back to today: the view is one for every screen
 
 -- Changed in place, never reassigned: gopher-lua can lose a reassigned upvalue after a pcall
 local tasks = {}        -- { id, label, due, anchor, every, n, days, dom, part, time }
 local finished = {}     -- { id, day, at, task, after }: done today, the task as it was and its next day
 local state = { next = 1, edit = nil, editAt = 0, sure = nil,
-    ownReady = false, tidy = false, tidyAt = 0 }
+    ownReady = false, tidy = false, tidyAt = 0, view = "dzis", page = 1, viewAt = 0, tilePage = 1,
+    gone = nil, unclear = nil }
 local ready = {}        -- { label, every, n, days, dom, onDay, part, time }: the tiles once changed on the phone
 local listeners = {}
 
@@ -230,19 +233,21 @@ end
 local DAY_WORD = {
     poniedzialek = 1, poniedzialku = 1, wtorek = 2, wtorku = 2, sroda = 3, srode = 3, srody = 3,
     czwartek = 4, czwartku = 4, piatek = 5, piatku = 5, sobota = 6, sobote = 6, soboty = 6,
-    niedziela = 7, niedziele = 7, niedzieli = 7,
+    niedziela = 7, niedziele = 7, niedzieli = 7, weekend = 6, weekendu = 6,
 }
-local DAYS_WORD = { poniedzialki = 1, wtorki = 2, srody = 3, czwartki = 4, piatki = 5, soboty = 6 }
+local DAYS_WORD = { poniedzialki = 1, wtorki = 2, srody = 3, czwartki = 4, piatki = 5, soboty = 6, weekendy = 6 }
 local MONTH_WORD = {}
 for i, m in ipairs(MONTH_GEN) do MONTH_WORD[fold(m)] = i end
-local NUMBER = { dwa = 2, dwie = 2, drugi = 2, trzy = 3, trzeci = 3, cztery = 4, piec = 5, szesc = 6, siedem = 7,
+local NUMBER = { dwa = 2, dwie = 2, drugi = 2, druga = 2, trzy = 3, trzeci = 3, trzecia = 3, cztery = 4, piec = 5, szesc = 6, siedem = 7,
     osiem = 8, dziewiec = 9, dziesiec = 10 }
 local UNIT = {
-    dzien = "day", dni = "day", tydzien = "week", tygodnie = "week", tygodni = "week",
-    miesiac = "month", miesiace = "month", miesiecy = "month", rok = "year", roku = "year", lata = "year", lat = "year",
+    dzien = "day", dni = "day", tydzien = "week", tygodnie = "week", tygodni = "week", tygodniu = "week",
+    miesiac = "month", miesiace = "month", miesiecy = "month", miesiacu = "month", rok = "year", roku = "year", lata = "year", lat = "year",
 }
 local EACH = { co = true, kazdy = true, kazda = true, kazde = true, kazdego = true }
 local IN = { w = true, we = true }
+local NEXT = { przyszly = true, przyszla = true, nastepny = true, nastepna = true, przyszlym = true, nastepnym = true }
+local THIS = { ten = true, te = true, najblizszy = true, najblizsza = true }
 local BEFORE_DATE = { w = true, we = true, na = true, ["do"] = true, od = true, dnia = true }
 local NEAR_DAY = { dzis = 0, dzisiaj = 0, jutro = 1, pojutrze = 2 }
 -- After "o 15" these say it is an hour: "o 15 do babci", not "o 5 rzeczy"
@@ -312,8 +317,29 @@ local function phrase(w, raw, i, r, near)
             end
             return used
         end
+        if n and n >= 2 and n <= 52 and n % 1 == 0 and DAY_WORD[c] then -- "co drugi wtorek"
+            r.every, r.n, r.days = "week", n, { DAY_WORD[c] }
+            return moreDays(w, raw, i + 3, r.days) - i
+        end
         return 0
     end
+    if a == "raz" then -- "raz w tygodniu", "raz na 2 miesiące", "raz dziennie"
+        if b == "dziennie" then r.every, r.n = "day", 1 return 2 end
+        local n, unit, used = 1, (b == "w" or b == "na") and UNIT[c], 3
+        if b == "na" and not unit then n, unit, used = tonumber(c) or NUMBER[c], UNIT[w[i + 3] or ""], 4 end
+        if not (unit and n and n >= 1 and n <= 365 and n % 1 == 0) then return 0 end
+        if unit == "year" then unit, n = "month", n * 12 end
+        r.every, r.n = unit, n
+        return used
+    end
+    if IN[a] and NEXT[b] then -- of the next week, Monday to Sunday
+        local monday = 7 * (weekOf(now) + 1) - 3
+        if DAY_WORD[c] then r.due = monday + DAY_WORD[c] - 1 return 3 end
+        if c == "tygodniu" then r.due = monday return 3 end
+        if c == "miesiacu" then r.due = addMonths(now, 1, 1) return 3 end
+        return 0
+    end
+    if IN[a] and THIS[b] and DAY_WORD[c] then r.onDay = DAY_WORD[c] return 3 end
     if IN[a] and EACH[b] and b ~= "co" then -- "w każdą sobotę"
         local used = phrase(w, raw, i + 1, r, near)
         return used > 0 and used + 1 or 0
@@ -350,18 +376,29 @@ local function phrase(w, raw, i, r, near)
         end
         return after - i
     end
-    if (a == "do" or a == "na") and DAY_WORD[b] then
+    if (a == "do" or a == "na" and b ~= "weekend") and DAY_WORD[b] then
         r.onDay = DAY_WORD[b]
         return 2
     end
-    if a == "w" and b == "weekend" then r.onDay = 6 return 2 end
     if a == "o" and clock(b) then
         if b:find("[:%.]") or near or i == 1 or c == "" or AFTER_HOUR[c] or raw[i + 1]:match(",$")
             or infinitive(raw[i + 2]) or phrase(w, raw, i + 2, {}) > 0 then
             r.time = clock(b)
+            local two = c == "i" and w[i + 3] or raw[i + 1]:match(",$") and c
+            if two and clock(two) then r.unclear = "o " .. b .. " i " .. two end
             return 2
         end
         return 0
+    end
+    local dd, mm, yy = a:match("^(%d%d?)%.(%d%d)%.?(%d*)$") -- "15.01", "15.01.2027"; after a day it is an hour
+    if dd and not r.due and not r.onDay and (yy == "" or yy:match("^2%d%d%d$")) and b ~= "zl" and b ~= "kg" then
+        dd, mm = tonumber(dd), tonumber(mm)
+        local y = tonumber(yy) or (civil(now))
+        if mm >= 1 and mm <= 12 and dd >= 1 and dd <= monthDays(y, mm) then
+            local due = dayOf(y, mm, dd)
+            if yy == "" and due < now then due = addMonths(due, 12, dd) end
+            if due >= now then r.due = due return 1 end
+        end
     end
     if a:match("^%d%d?:%d%d$") and clock(a) then r.time = clock(a) return 1 end
     local d = dayNumber(a)
@@ -400,6 +437,17 @@ local function dropOpening(kept)
     while #kept > 1 and (first() == "zeby" or kept[1] == "że" or kept[1] == "Że" or first() == "trzeba") do drop() end
 end
 
+-- Words about time that stayed in the name: the date was not understood
+local function leftover(kept)
+    for i, raw in ipairs(kept) do
+        local w, before = fold(raw):gsub("[,%.!;]+$", ""), fold(kept[i - 1] or "")
+        local days = DAY_WORD[w] or DAYS_WORD[w] or UNIT[w] == "week" or UNIT[w] == "month" or w == "miesiaca" or w == "dziennie"
+        if days and before ~= "na" and before ~= "caly" then return before ~= "" and (kept[i - 1] .. " " .. raw) or raw end
+        if MONTH_WORD[w] and before:match("^%d+%.?$") then return kept[i - 1] .. " " .. raw end
+        if w == "od" and (kept[i + 1] or ""):match("^%d") then return raw .. " " .. kept[i + 1] end
+    end
+end
+
 local function parse(text)
     local words, plain = {}, {}
     for raw in normalize(text, MAX_TEXT):gmatch("%S+") do
@@ -425,6 +473,7 @@ local function parse(text)
     local label = normalize(table.concat(kept, " ")):gsub("[,;%s]+$", "")
     if label == "" then return { label = capital(normalize(text)) } end -- only a date: it is the name
     r.label = capital(label)
+    r.unclear = r.unclear or leftover(kept)
     if r.time then
         local h, m = r.time:match("^(%d+):(%d+)$")
         h = tonumber(h)
@@ -616,9 +665,10 @@ local function byId(id)
     end
 end
 
-local function byKey(k)
+-- A job of this name; with due only one that would stand for the same job
+local function byKey(k, due)
     for _, t in ipairs(tasks) do
-        if key(t.label) == k then return t end
+        if key(t.label) == k and (not due or t.every or t.due == due) then return t end
     end
 end
 
@@ -639,6 +689,18 @@ end
 -- Said in passing, not a part of the name
 local FILLER = { juz = true, dzis = true, dzisiaj = true, wlasnie = true, zadanie = true, gotowe = true, dla = true }
 local function verb(w) return w:match("l[ea]m$") or w:match("l[iy]smy$") or w:match("c$") end
+
+-- The soonest job of this name: one-off ones may share it ("dentysta" twice)
+local function soonest(k)
+    local found, n = nil, 0
+    for _, t in ipairs(tasks) do
+        if key(t.label) == k then
+            n = n + 1
+            if not found or t.due < found.due then found = t end
+        end
+    end
+    return found, n
+end
 
 -- "podlałem kwiaty" for "Podlej kwiaty": "yes" when everything but the verb is in the name,
 -- "near" when only some words are ("podlałem ogród")
@@ -664,7 +726,10 @@ end
 local function find(text, strict)
     if type(text) ~= "string" or key(text) == "" then return nil, "podaj nazwę zadania" end
     local k = key(text)
-    local exact = byKey(k)
+    local exact, n = soonest(k)
+    if exact and n > 1 and strict then
+        return nil, "są " .. n .. " zadania „" .. exact.label .. "”: usuń właściwe na liście"
+    end
     if exact then return exact end
     local starts, has, near = {}, {}, {}
     local plain = table.concat(wordsOf(k), " ")
@@ -680,7 +745,9 @@ local function find(text, strict)
             if how == "yes" and not strict then hits[#hits + 1] = t elseif how then near[#near + 1] = t end
         end
     end
-    if #hits == 1 then return hits[1] end
+    local one = #hits > 0
+    for _, t in ipairs(hits) do one = one and key(t.label) == key(hits[1].label) end
+    if one and (#hits == 1 or not strict) then return (soonest(key(hits[1].label))) end
     local names = {}
     for i, t in ipairs(#hits > 0 and hits or near) do
         if i <= 5 then names[i] = t.label end
@@ -720,8 +787,33 @@ end
 
 local addNew
 
+-- A text from a person: with a time in it that is not understood it is refused once, sent again it is a name
+local function understood(text)
+    local r = parse(text)
+    local k = fold(normalize(text, MAX_TEXT))
+    local again = state.unclear and state.unclear.k == k and os.time() - state.unclear.at < 300
+    state.unclear = r.unclear and not again and { k = k, at = os.time() } or nil
+    if state.unclear then
+        return nil, "Nie rozumiem terminu „" .. r.unclear .. "”. Napisz np. „co sobotę”, „jutro o 15” albo „5 stycznia”. "
+            .. "Jeśli to część nazwy, wyślij jeszcze raz"
+    end
+    return r
+end
+
+-- Shows the list where the job is: a new one is not lost on another page
+local function showJob(t)
+    state.view, state.page, state.viewAt = t.due <= today() and "dzis" or "pozniej", 1, os.time()
+    state.showId = t.id
+end
+
+-- What was just deleted, for "Cofnij"
+local function gone(kind, item, at)
+    state.goneNo = (state.goneNo or 0) + 1
+    state.gone = { no = state.goneNo, kind = kind, item = copy(item), index = at, at = os.time() }
+end
+
 --- Add a job from a text: "podlać kwiaty co niedziela", "dentysta jutro o 15", "filtr co 3 miesiące".
--- Without a day it is for today. A job of the same name is not added twice.
+-- Without a day it is for today. A job of the same name is not added twice, except one-off ones on other days.
 -- @return table { id, added, text } or nil, error
 function plugin:add(text)
     if type(text) ~= "string" or normalize(text) == "" then return nil, "podaj, co trzeba zrobić" end
@@ -731,11 +823,17 @@ end
 
 -- A job named label, set as r (from parse or a tile)
 function addNew(label, r)
-    local t = byKey(key(label))
-    if t then return { id = t.id, added = false, text = "Już jest: " .. said(t) .. "." } end
+    local new = { label = label }
+    schedule(new, copy(r))
+    local dated = not r.every and (r.due or r.onDay) -- "dentysta za tydzień" beside "dentysta 15 stycznia"
+    for _, t in ipairs(tasks) do
+        if key(t.label) == key(label) and (not dated or t.every or t.due == new.due or t.due < today()) then
+            return { id = t.id, added = false, text = "Już jest: " .. said(t) .. "." }
+        end
+    end
     if #tasks >= MAX_TASKS then return nil, "za dużo zadań (" .. MAX_TASKS .. ")" end
-    t = { id = newId(), label = label }
-    schedule(t, copy(r))
+    local t = new
+    t.id = newId()
     tasks[#tasks + 1] = t
     changed()
     return { id = t.id, added = true, text = "Dodano: " .. said(t) .. "." }
@@ -790,7 +888,7 @@ local function undo(id)
                     end
                 end
                 if t.due == f.after then t.due, t.anchor = f.task.due, f.task.anchor end -- else changed since: it stays
-            elseif not byKey(key(f.task.label)) then
+            elseif not byKey(key(f.task.label), f.task.due) then
                 tasks[#tasks + 1] = copy(f.task)
             end
             changed()
@@ -826,6 +924,7 @@ function plugin:remove(text)
     if not t then return nil, err end
     local _, i = byId(t.id)
     table.remove(tasks, i)
+    gone("job", t)
     changed()
     return { removed = t.label, text = "Usunięto: " .. t.label .. "." }
 end
@@ -866,9 +965,11 @@ end
 -- @return string the toast, or false, error
 function plugin:submit(text)
     if type(text) ~= "string" or normalize(text) == "" then return false, "Wpisz, co trzeba zrobić" end
-    local r, err = plugin:add(text)
+    local r, err = understood(text)
+    if r then r, err = addNew(r.label, r) end
     if not r then return false, err end
     openEditor(r.id)
+    showJob(byId(r.id))
     return r.text
 end
 
@@ -893,7 +994,12 @@ end
 -- Actions for agents and voice (declared in plugin.json)
 --------------------------------------------------------------------------------
 
-plugin:action("add", function(p) return plugin:add(p.task) end)
+plugin:action("add", function(p)
+    if normalize(p.task) == "" then return nil, "podaj, co trzeba zrobić" end
+    local r, err = understood(p.task)
+    if not r then return nil, err end
+    return addNew(r.label, r)
+end)
 plugin:action("done", function(p) return plugin:done(p.task) end)
 plugin:action("postpone", function(p) return plugin:postpone(p.task, p.to) end)
 plugin:action("remove", function(p) return plugin:remove(p.task) end)
@@ -949,12 +1055,13 @@ end
 -- zadania.dzis: today's jobs as cards, then what is done, then what comes
 --------------------------------------------------------------------------------
 
-local ROW, TOP = 58, 74
+local ROW, TOP = 58, 112
+local VIEWS = { "dzis", "pozniej", "stale" }
 
 local function drawToday(s, o)
     local rows = o.rows
     if rows % 1 ~= 0 or rows < 3 or rows > 12 then error("rows is a whole number from 3 to 12", 0) end
-    local H = TOP + rows * ROW + 24
+    local H = TOP + rows * ROW + 42
     s:size(W, H)
 
     s:text{ x = PAD, y = 25, text = Draw.bind("date"), size = 19, weight = 700, align = "left", maxW = 300 }
@@ -973,8 +1080,16 @@ local function drawToday(s, o)
     none:group{ behave = { type = "pulse", scale = { 1, 1.08 }, period = 3 } }
         :ellipse{ rx = 34, ry = 34, fill = "$ok/22" }
     none:group{ scale = 2.2 }:path{ d = CHECK, stroke = "$ok", sw = 2.4, cap = "round" }
-    none:text{ y = 56, text = "Nic do zrobienia", size = 16, weight = 600 }
-    none:text{ y = 78, text = "Wpisz zadanie albo wybierz gotowe", size = 12, fill = "$text2" }
+    none:text{ y = 56, size = 16, weight = 600, text = Draw.bind("view",
+        { map = { pozniej = "Nic na później", stale = "Brak stałych obowiązków", ["else"] = "Nic do zrobienia" } }) }
+    none:text{ y = 78, size = 12, fill = "$text2", text = pick("view", "stale", "Wpisz np. „wyprowadzić psa codziennie rano”",
+        "Wpisz zadanie albo wybierz gotowe") }
+
+    local tw = (W - 2 * PAD - 12) / 3
+    for i, name in ipairs(VIEWS) do
+        chip(s, { x = PAD + (i - 1) * (tw + 6), y = 70, w = tw, h = 32, action = "view", arg = name, text = Draw.bind("tab" .. i),
+            name = "view", when = name })
+    end
 
     for i = 1, rows do
         local k = "r" .. i .. "_"
@@ -1003,30 +1118,54 @@ local function drawToday(s, o)
         p:text{ x = 28, y = 15, text = "Jutro", size = 12, weight = 600 }
         p:path{ d = "M51 11 L55 15 L51 19", stroke = "$text2", sw = 1.8, cap = "round" }
     end
-    s:text{ x = W / 2, y = H - 14, text = Draw.bind("more"), size = 12, fill = "$text2" }
+    local pager = s:group{ y = H - 38, show = Draw.bind("paged") }
+    for _, b in ipairs({ { PAD, "prev", "Poprzednia strona", "M4 -6 L-3 0 L4 6" }, { W - PAD - 90, "next", "Następna strona", "M-4 -6 L3 0 L-4 6" } }) do
+        local g = pager:group{ x = b[1], press = 0.94, opacity = pick(b[2], "", 0.3, 1), tap = { action = "page", arg = Draw.bind(b[2]),
+            label = b[3], area = { 0, -4, 90, 38 } } }
+        g:rect{ w = 90, h = 30, r = 15, fill = "$raised" }
+        g:group{ x = 45, y = 15 }:path{ d = b[4], stroke = "$text", sw = 2.2, cap = "round" }
+    end
+    pager:text{ x = W / 2, y = 15, text = Draw.bind("pages"), size = 12.5, fill = "$text2" }
 end
 
 local function todayValues(o)
     prune()
     local now, list = today(), sorted()
     local _, m, d = civil(now)
-    local rows, later, left = {}, {}, 0
+    if math.abs(os.time() - state.viewAt) > VIEW_IDLE then state.view, state.page = "dzis", 1 end
+    local rows, later, fixed, left = {}, {}, {}, 0
     for _, t in ipairs(list) do
         local late = t.due < now
+        local row = { id = t.id, due = t.due, label = t.label, open = true, wait = t.due <= now,
+            kind = late and "late" or t.due > now and "later" or "open",
+            sub = joined(t.due ~= now and dayText(t.due) or nil, hourText(t), repeatText(t)) }
         if t.due <= now then
             left = left + 1
-            rows[#rows + 1] = { id = t.id, due = t.due, label = t.label, kind = late and "late" or "open", wait = true, open = true,
-                sub = joined(late and dayText(t.due) or nil, hourText(t), repeatText(t)) }
+            rows[#rows + 1] = row
         else
-            later[#later + 1] = { id = t.id, due = t.due, label = t.label, kind = "later", open = true,
-                sub = joined(dayText(t.due), hourText(t), repeatText(t)) }
+            later[#later + 1] = row
         end
+        if t.every then fixed[#fixed + 1] = row end
     end
     for i = #finished, 1, -1 do
         local f = finished[i]
         rows[#rows + 1] = { id = "f" .. f.id, label = f.task.label, kind = "done", sub = "zrobione " .. f.at }
     end
-    for _, r in ipairs(later) do rows[#rows + 1] = r end
+    local view = state.view
+    if view == "pozniej" then rows = later elseif view == "stale" then rows = fixed end
+    -- today with room left shows what comes
+    for _, x in ipairs(later) do
+        if view ~= "dzis" or #rows >= o.rows then break end
+        rows[#rows + 1] = x
+    end
+    if state.showId then -- a job just added
+        for i, x in ipairs(rows) do
+            if x.id == state.showId then state.page = math.ceil(i / o.rows) end
+        end
+        state.showId = nil
+    end
+    local pages = math.max(1, math.ceil(#rows / o.rows))
+    local page = math.min(state.page, pages)
 
     local total = left + #finished
     local v = {
@@ -1035,11 +1174,13 @@ local function todayValues(o)
         part = total > 0 and #finished / total or 0,
         sum = left == 0 and "Na dziś wszystko"
             or (plural(left, "Została ", "Zostały ", "Zostało ") .. left .. " " .. plural(left, "sprawa", "sprawy", "spraw")),
-        more = "",
+        view = view, paged = pages > 1, pages = page .. " z " .. pages,
+        prev = page > 1 and (view .. ":" .. page - 1) or "", next = page < pages and (view .. ":" .. page + 1) or "",
+        tab1 = "Dziś", tab2 = "Później" .. (#later > 0 and " · " .. #later or ""), tab3 = "Stałe" .. (#fixed > 0 and " · " .. #fixed or ""),
     }
     local e = edited()
     for i = 1, o.rows do
-        local k, r = "r" .. i .. "_", rows[i]
+        local k, r = "r" .. i .. "_", rows[(page - 1) * o.rows + i]
         v[k .. "on"] = r ~= nil
         if r then
             v[k .. "id"], v[k .. "label"], v[k .. "kind"] = r.id, r.label, r.kind
@@ -1049,8 +1190,6 @@ local function todayValues(o)
             v[k .. "sel"] = e ~= nil and e.id == r.id
         end
     end
-    local hidden = #rows - o.rows
-    if hidden > 0 then v.more = "i jeszcze " .. hidden end
     return v
 end
 
@@ -1059,6 +1198,17 @@ plugin:widget("dzis", {
     draw = drawToday,
     values = todayValues,
     actions = {
+        view = function(_, name)
+            state.view, state.page, state.viewAt = name, 1, os.time()
+        end,
+        page = function(_, arg)
+            local name, n = tostring(arg):match("^(%a+):(%d+)$")
+            n = whole(n, 1, MAX_TASKS)
+            if not n then return end
+            for _, x in ipairs(VIEWS) do
+                if x == name then state.view, state.page, state.viewAt = name, n, os.time() end
+            end
+        end,
         toggle = function(_, id)
             local fin = type(id) == "string" and id:match("^f(%d+)$")
             if fin then
@@ -1076,6 +1226,7 @@ plugin:widget("dzis", {
             complete(t)
         end,
         edit = function(_, id)
+            state.viewAt = os.time()
             if byId(id) then openEditor(tostring(id)) end
         end,
         tomorrow = function(_, id)
@@ -1088,6 +1239,9 @@ plugin:widget("dzis", {
     strings = { en = {
         ["Nic do zrobienia"] = "Nothing to do",
         ["Wpisz zadanie albo wybierz gotowe"] = "Type a job or pick a ready one",
+        ["Nic na później"] = "Nothing later", ["Brak stałych obowiązków"] = "No repeating jobs",
+        ["Wpisz np. „wyprowadzić psa codziennie rano”"] = "Type e.g. \"wyprowadzić psa codziennie rano\"",
+        ["Poprzednia strona"] = "Previous page", ["Następna strona"] = "Next page",
         ["Jutro"] = "Tomorrow",
         ["Zmień: %s"] = "Edit: %s",
         ["Zrobione: %s"] = "Done: %s",
@@ -1130,6 +1284,10 @@ function plugin:addReady(text)
     if type(text) ~= "string" or normalize(text) == "" then return false, "Wpisz zadanie" end
     local list = tiles({ ready = state.texts or READY })
     local r = parse(text)
+    if r.unclear then
+        local ok, err = understood(text)
+        if not ok then return false, err end
+    end
     if r.due then return false, "Gotowe zadanie nie ma jednej daty. Napisz np. „co sobotę” albo samą nazwę" end
     local at
     for i, q in ipairs(list) do
@@ -1139,7 +1297,7 @@ function plugin:addReady(text)
     list[at or #list + 1] = { label = r.label, every = r.every, n = r.n, days = r.days, dom = r.dom, onDay = r.onDay,
         part = r.part, time = r.time }
     keepTiles(list)
-    state.tidy = false -- the new tile is there to be tapped
+    state.tidy, state.tilePage = false, math.ceil((at or #list) / TILES) -- the new tile is there to be tapped
     return (at and "Zmieniono w gotowych: " or "Dodano do gotowych: ") .. r.label
 end
 
@@ -1173,14 +1331,22 @@ local function drawEditor(s, o)
 
     local idle = s:group{ show = pick("editing", true, false, true) }
     idle:text{ x = PAD, y = 24, text = "Gotowe zadania", size = 17, weight = 700, align = "left" }
-    idle:text{ x = PAD, y = 45, text = pick("tidy", true, "Dotknij, żeby usunąć z gotowych", "Dotknij, żeby dodać"), size = 12,
+    idle:text{ x = PAD, y = 45, show = pick("undo", "", true, false), text = pick("tidy", true, "Dotknij, żeby usunąć z gotowych", "Dotknij, żeby dodać"), size = 12,
         fill = pick("tidy", true, "$danger", "$text2"), align = "left" }
     chip(idle, { x = W - PAD - 84, y = 14, w = 84, h = 30, action = "tidy", arg = pick("tidy", true, "off", "on"), text = pick("tidy", true, "Koniec", "Zmień"),
         label = "Zmień gotowe zadania", name = "tidy", when = true, size = 12 })
-    idle:text{ x = W / 2, y = 180, text = "Otwórz zadanie i dotknij „Do gotowych”", size = 13, fill = "$text2",
+    local back = idle:group{ x = PAD, y = 34, press = 0.96, show = pick("undo", "", false, true), tap = { action = "undo", arg = Draw.bind("undo"),
+        label = Draw.bind("undone", { format = "Cofnij usunięcie: %s" }), area = { 0, 0, 200, 24 } } }
+    back:text{ y = 12, text = Draw.bind("undone", { format = "Cofnij: %s" }), size = 13, weight = 600, fill = "$accent", align = "left", maxW = 200 }
+    local turn = idle:group{ x = W - PAD - 84 - 74, y = 14, press = 0.94, show = Draw.bind("tiled"), tap = { action = "tiles",
+        arg = Draw.bind("turn"), label = "Następne gotowe", area = { 0, -3, 66, 36 } } }
+    turn:rect{ w = 66, h = 30, r = 15, fill = "$raised" }
+    turn:text{ x = 26, y = 15, text = Draw.bind("tilepage"), size = 12, weight = 600 }
+    turn:path{ d = "M49 10.5 L54 15 L49 19.5", stroke = "$text2", sw = 1.8, cap = "round" }
+    idle:text{ x = W / 2, y = 180, text = "Wpisz gotowe zadanie w polu poniżej", size = 13, fill = "$text2",
         show = Draw.bind("noready") }
     local cw = (W - 2 * PAD - 8) / 2
-    for i = 1, MAX_READY do
+    for i = 1, TILES do
         local k = "q" .. i .. "_"
         local g = idle:group{ x = PAD + ((i - 1) % 2) * (cw + 8), y = 64 + math.floor((i - 1) / 2) * 66, press = 0.96,
             show = Draw.bind(k .. "on"), tap = { action = "ready", arg = Draw.bind(k .. "arg"), label = Draw.bind(k .. "say"), area = { 0, 0, cw, 58 } } }
@@ -1225,9 +1391,15 @@ local function editorValues(o)
     local t = edited()
     local list = tiles(o)
     if not t then
-        local v = { editing = false, tidy = tidying(), noready = #list == 0 }
-        for i = 1, MAX_READY do
-            local k, q = "q" .. i .. "_", list[i]
+        local pages = math.max(1, math.ceil(#list / TILES))
+        local page = math.min(state.tilePage, pages)
+        local g = state.gone
+        if g and os.time() - g.at > EDIT_IDLE then g = nil end
+        local v = { editing = false, tidy = tidying(), noready = #list == 0, tiled = pages > 1, turn = page % pages + 1,
+            tilepage = page .. "/" .. pages, undo = g and tostring(g.no) or "", undone = g and g.item.label or "" }
+        for n = 1, TILES do
+            local i = (page - 1) * TILES + n
+            local k, q = "q" .. n .. "_", list[i]
             v[k .. "on"] = q ~= nil
             if q then
                 local rule = repeatText({ every = q.every, n = q.n, days = q.days or { 1 } }) or "raz"
@@ -1308,13 +1480,37 @@ plugin:widget("edytor", {
             if mode == "del" then
                 table.remove(list, i)
                 keepTiles(list)
+                gone("tile", q, i)
                 state.tidyAt = os.time()
                 return "Usunięto z gotowych: " .. label
             end
             local t, err = addNew(q.label, q)
             if not t then return err end
             openEditor(t.id)
+            showJob(byId(t.id))
             return t.text
+        end,
+        tiles = function(_, page)
+            state.tilePage = whole(page, 1, MAX_READY) or 1
+        end,
+        undo = function(o, no)
+            local g = state.gone
+            if not g or tostring(g.no) ~= tostring(no) then return end
+            state.gone = nil
+            if g.kind == "job" then
+                if byKey(key(g.item.label), g.item.due) or #tasks >= MAX_TASKS then return end
+                tasks[#tasks + 1] = copy(g.item)
+                changed()
+                return "Przywrócono: " .. g.item.label
+            end
+            local list = tiles(o)
+            for _, q in ipairs(list) do
+                if key(q.label) == key(g.item.label) then return end
+            end
+            if #list >= MAX_READY then return end
+            table.insert(list, math.min(g.index, #list + 1), copy(g.item))
+            keepTiles(list)
+            return "Przywrócono: " .. g.item.label
         end,
         tidy = function(_, to)
             state.tidy, state.tidyAt = to == "on", os.time()
@@ -1376,6 +1572,7 @@ plugin:widget("edytor", {
             end
             local _, i = byId(t.id)
             table.remove(tasks, i)
+            gone("job", t)
             closeEditor()
             changed()
             return "Usunięto: " .. t.label
@@ -1386,7 +1583,8 @@ plugin:widget("edytor", {
     },
     strings = { en = {
         ["Gotowe zadania"] = "Ready jobs", ["Dotknij, żeby usunąć z gotowych"] = "Tap to take off", ["Zmień"] = "Change", ["Koniec"] = "Finish",
-        ["Zmień gotowe zadania"] = "Change the ready jobs", ["Otwórz zadanie i dotknij „Do gotowych”"] = "Open a job and tap \"Keep ready\"",
+        ["Zmień gotowe zadania"] = "Change the ready jobs", ["Wpisz gotowe zadanie w polu poniżej"] = "Type a ready job in the field below",
+        ["Cofnij: %s"] = "Undo: %s", ["Cofnij usunięcie: %s"] = "Undo deleting: %s", ["Następne gotowe"] = "More ready jobs",
         ["Do gotowych"] = "Keep ready", ["W gotowych"] = "Kept ready", ["Zapisz zmianę"] = "Save change", ["Dotknij, żeby dodać"] = "Tap to add",
         ["KIEDY"] = "WHEN", ["Dziś"] = "Today", ["Jutro"] = "Tomorrow", ["Weekend"] = "Weekend", ["Za tydzień"] = "In a week",
         ["POWTARZAJ"] = "REPEAT", ["Raz"] = "Once", ["Codziennie"] = "Daily", ["Co tydzień"] = "Weekly", ["Co miesiąc"] = "Monthly",
