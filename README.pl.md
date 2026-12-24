@@ -27,6 +27,7 @@ w Twoim kodzie przez `create()`, więc jeden plugin obsłuży ich dowolnie wiele
 | [aquarium](plugins/aquarium/) | Akwarium na dashboard: ryby, światło, napowietrzanie i grzałka połączone z domem | widget |
 | [devices](plugins/devices/) | Widgety urządzeń na dashboard: rekuperator, pompa ciepła, klimatyzator, roleta, fotowoltaika, ładowarka, licznik energii, alarm, brama, odtwarzacz, zegar analogowy | widget |
 | [christmas-tree](plugins/christmas-tree/) | Choinka na dashboard: lampki idą za prawdziwą choinką, przyciski włączają choinkę, lampki i gwiazdę, odliczanie do Wigilii | widget |
+| [zadania](plugins/zadania/) | Domowe zadania, jednorazowe i powtarzalne: widgety do odhaczania i edycji, akcje dla głosu i agentów | widget |
 | [tasmota-switch](plugins/tasmota-switch/) | Przełączniki Tasmota (Sonoff i inne) przez HTTP | fabryka ¹ |
 
 ¹ Jeszcze nie ma go w `plugins.json`, więc panel go nie pokazuje.

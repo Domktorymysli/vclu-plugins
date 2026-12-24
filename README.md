@@ -28,6 +28,7 @@ handle any number of them.
 | [aquarium](plugins/aquarium/) | An aquarium widget for dashboards: fish, light, aeration and heater tied to the house | widget |
 | [devices](plugins/devices/) | Dashboard widgets for home devices: heat recovery unit, heat pump, air conditioner, roller blind, solar, EV charger, energy meter, alarm zones, gate, media player, analog clock | widget |
 | [christmas-tree](plugins/christmas-tree/) | A Christmas tree widget for dashboards: its lights follow the real tree, buttons switch the tree, lights and star, a countdown to Christmas Eve | widget |
+| [zadania](plugins/zadania/) | Household jobs, one-off and repeating: widgets to tick off and edit them, voice and agent actions | widget |
 | [tasmota-switch](plugins/tasmota-switch/) | Tasmota switches (Sonoff and others) over HTTP | factory ¹ |
 
 ¹ Not in `plugins.json` yet, so the panel does not list it.
