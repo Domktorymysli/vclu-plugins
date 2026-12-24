@@ -5,7 +5,7 @@
   "description": "Oficjalne pluginy dla Virtual CLU",
   "author": "Domktorymysli",
   "url": "https://github.com/Domktorymysli/vclu-plugins",
-  "updated": "2026-12-19T21:06:04Z",
+  "updated": "2026-12-24T14:54:54Z",
   "plugins": [
     {
       "id": "weather",
@@ -483,6 +483,12 @@
       "category": "apps",
       "requires": {
         "vclu": ">=1.15.0"
+      },
+      "tag": "zadania-v1.0.0",
+      "sha256": {
+        "plugin.json": "97abdb5d694548c274c8167a25c0934898b035b1fec7fe56deb25fa13a4df101",
+        "init.lua": "236919d83613f413288ece861ba5f8690f19d3b7be7d05c8611aa59d7d25e601",
+        "README.md": "1a1eb2979348f9277db283fc64d0dd80b695ed3e02ece9e0c81d7aaaec230cfe"
       }
     }
   ]
