@@ -53,11 +53,12 @@ A tap always changes the job its screen showed, also when another phone has open
 | `co wtorek i piątek wynieść szkło`, `w soboty odkurzyć` | every week on these days |
 | `zmień pościel co 2 tygodnie` | every two weeks from today |
 | `odkurzyć co weekend`, `szkło co drugi wtorek`, `okna raz w miesiącu` | as said |
-| `wymień filtr co 3 miesiące` | first in three months |
+| `wymień filtr co 3 miesiące`, `przegląd co pół roku` | first in three months, in half a year |
+| `tabletka co rano`, `od jutra codziennie tabletka` | every morning; daily from tomorrow |
 | `co miesiąc 10. zapłacić czynsz` | every month on the 10th |
-| `choinka 24 grudnia`, `serwis za 3 dni`, `odkurzyć w sobotę`, `wizyta 15.01`, `dentysta w przyszły piątek` | on that day |
+| `choinka 24 grudnia`, `serwis za 3 dni`, `odkurzyć w sobotę`, `wizyta 15.01`, `dentysta w przyszły piątek`, `dentysta w sobotę za tydzień` | on that day |
 
-A time it does not understand ("tabletka 2 razy dziennie") is refused with a hint instead of guessed;
+A time it does not understand ("tabletka 2 razy dziennie") or two that do not agree ("5 stycznia i 19 stycznia") is refused with a hint instead of guessed;
 sent again, it becomes a part of the name. Other words stay in the name; the message and the editor show what was understood. A job not done stays on the list as late; a repeating one
 comes back on its next day once it is done.
 

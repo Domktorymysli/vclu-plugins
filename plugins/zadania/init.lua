@@ -238,12 +238,20 @@ local DAY_WORD = {
 local DAYS_WORD = { poniedzialki = 1, wtorki = 2, srody = 3, czwartki = 4, piatki = 5, soboty = 6, weekendy = 6 }
 local MONTH_WORD = {}
 for i, m in ipairs(MONTH_GEN) do MONTH_WORD[fold(m)] = i end
+for i, m in ipairs({ "styczen", "luty", "marzec", "kwiecien", "maj", "czerwiec", "lipiec", "sierpien", "wrzesien", "pazdziernik",
+    "listopad", "grudzien" }) do MONTH_WORD[m] = i end -- "5 styczeń"
 local NUMBER = { dwa = 2, dwie = 2, drugi = 2, druga = 2, trzy = 3, trzeci = 3, trzecia = 3, cztery = 4, piec = 5, szesc = 6, siedem = 7,
     osiem = 8, dziewiec = 9, dziesiec = 10 }
 local UNIT = {
     dzien = "day", dni = "day", tydzien = "week", tygodnie = "week", tygodni = "week", tygodniu = "week",
     miesiac = "month", miesiace = "month", miesiecy = "month", miesiacu = "month", rok = "year", roku = "year", lata = "year", lat = "year",
+    kwartal = "quarter", kwartale = "quarter", kwartaly = "quarter",
 }
+local UNIT_MONTHS = { quarter = 3, year = 12 }
+local DAYTIME = { rano = "rano", ranek = "rano", ranka = "rano", wieczor = "wieczor", wieczora = "wieczor" }
+-- After "2.5" these say it is an amount, not a date
+local MEASURE = {}
+for w in ("zl kg g dag l ml m mm cm km kw litra litry metra metry kilo cala"):gmatch("%S+") do MEASURE[w] = true end
 local EACH = { co = true, kazdy = true, kazda = true, kazde = true, kazdego = true }
 local IN = { w = true, we = true }
 local NEXT = { przyszly = true, przyszla = true, nastepny = true, nastepna = true, przyszlym = true, nastepnym = true }
@@ -274,7 +282,7 @@ local function moreDays(w, raw, j, days)
     while true do
         local k = j
         if w[k] == "i" or w[k] == "oraz" then k = k + 1 elseif not raw[j - 1]:match(",$") then return j end
-        if IN[w[k]] then k = k + 1 end
+        if IN[w[k]] or EACH[w[k]] then k = k + 1 end
         local d = DAY_WORD[w[k] or ""] or DAYS_WORD[w[k] or ""]
         if not d then return j end
         insertDay(days, d)
@@ -290,6 +298,25 @@ local function dayNumber(word)
     if d and d >= 1 and d <= 31 then return d end
 end
 
+-- How much time from word j on: "3 miesiące", "tydzień", "pół roku": number, unit (day, week, month), words taken
+local function amount(w, j)
+    local a, b = w[j] or "", w[j + 1] or ""
+    if a == "pol" and b == "roku" then return 6, "month", 2 end
+    local n, unit, used = 1, UNIT[a], 1
+    if not unit then n, unit, used = tonumber(a) or NUMBER[a], UNIT[b], 2 end
+    if not (unit and n and n >= 1 and n <= 365 and n % 1 == 0) then return nil end
+    if UNIT_MONTHS[unit] then return n * UNIT_MONTHS[unit], "month", used end
+    return n, unit, used
+end
+
+-- The coming day of this month and number, nil when neither this year nor the next has it ahead
+local function dateOf(m, d, year)
+    local this = civil(today())
+    for y = year or this, year or this + 1 do
+        if m >= 1 and m <= 12 and d >= 1 and d <= monthDays(y, m) and dayOf(y, m, d) >= today() then return dayOf(y, m, d) end
+    end
+end
+
 -- One phrase at word i: how many words it takes, 0 when none; r collects the meaning.
 -- w: words folded, raw: as typed, near: the word before belonged to a phrase
 local function phrase(w, raw, i, r, near)
@@ -303,11 +330,12 @@ local function phrase(w, raw, i, r, near)
             insertDay(r.days, DAY_WORD[b])
             return moreDays(w, raw, i + 2, r.days) - i
         end
-        local n, unit, used = 1, UNIT[b] or (b == "dnia" and "day"), 2
-        if not unit then n, unit, used = tonumber(b) or NUMBER[b], UNIT[c], 3 end
-        if unit and n and n >= 1 and n <= 365 and n % 1 == 0 then
-            if unit == "year" then unit, n = "month", n * 12 end
+        if b == "dnia" then r.every, r.n = "day", 1 return 2 end
+        if DAYTIME[b] then r.every, r.n, r.part = "day", 1, DAYTIME[b] return 2 end -- "co rano"
+        local n, unit, used = amount(w, i + 1)
+        if n then
             r.every, r.n = unit, n
+            used = used + 1
             -- "co miesiąc 10. zapłacić", not "co miesiąc 2 książki"
             local j = i + used
             local dom = unit == "month" and dayNumber(w[j])
@@ -317,6 +345,7 @@ local function phrase(w, raw, i, r, near)
             end
             return used
         end
+        n = tonumber(b) or NUMBER[b]
         if n and n >= 2 and n <= 52 and n % 1 == 0 and DAY_WORD[c] then -- "co drugi wtorek"
             r.every, r.n, r.days = "week", n, { DAY_WORD[c] }
             return moreDays(w, raw, i + 3, r.days) - i
@@ -325,17 +354,16 @@ local function phrase(w, raw, i, r, near)
     end
     if a == "raz" then -- "raz w tygodniu", "raz na 2 miesiące", "raz dziennie"
         if b == "dziennie" then r.every, r.n = "day", 1 return 2 end
-        local n, unit, used = 1, (b == "w" or b == "na") and UNIT[c], 3
-        if b == "na" and not unit then n, unit, used = tonumber(c) or NUMBER[c], UNIT[w[i + 3] or ""], 4 end
-        if not (unit and n and n >= 1 and n <= 365 and n % 1 == 0) then return 0 end
-        if unit == "year" then unit, n = "month", n * 12 end
+        if b ~= "w" and b ~= "na" then return 0 end
+        local n, unit, used = amount(w, i + 2)
+        if not n then return 0 end
         r.every, r.n = unit, n
-        return used
+        return used + 2
     end
     if IN[a] and NEXT[b] then -- of the next week, Monday to Sunday
         local monday = 7 * (weekOf(now) + 1) - 3
         if DAY_WORD[c] then r.due = monday + DAY_WORD[c] - 1 return 3 end
-        if c == "tygodniu" then r.due = monday return 3 end
+        if c == "tygodniu" then r.due, r.monday = monday, monday return 3 end
         if c == "miesiacu" then r.due = addMonths(now, 1, 1) return 3 end
         return 0
     end
@@ -350,16 +378,14 @@ local function phrase(w, raw, i, r, near)
     if a == "wieczorem" then r.part = "wieczor" return 1 end
     if a == "po" and b == "poludniu" then r.part = "popoludniu" return 2 end
     if a == "za" then
-        local n, unit, used = 1, UNIT[b], 2
-        if not unit then n, unit, used = tonumber(b) or NUMBER[b], UNIT[c], 3 end
-        if unit and n and n >= 1 and n <= 365 and n % 1 == 0 then
-            if unit == "day" then r.due = now + n
-            elseif unit == "week" then r.due = now + 7 * n
-            else r.due = addMonths(now, unit == "year" and 12 * n or n) end
-            return used
-        end
-        return 0
+        local n, unit, used = amount(w, i + 1)
+        if not n or UNIT[b] == "quarter" then return 0 end -- "zapłacić za kwartał"
+        if unit == "day" then r.due = now + n
+        elseif unit == "week" then r.due, r.weeks = now + 7 * n, n
+        else r.due = addMonths(now, n) end
+        return used + 1
     end
+    if (a == "od" or a == "do") and b == "jutra" then r.due = now + 1 return 2 end
     if BEFORE_DATE[a] and (NEAR_DAY[b] or b:match("^%d")) then -- "na 24 grudnia", "do jutro"
         local used = phrase(w, raw, i + 1, r, near)
         return used > 0 and used + 1 or 0
@@ -390,26 +416,21 @@ local function phrase(w, raw, i, r, near)
         end
         return 0
     end
-    local dd, mm, yy = a:match("^(%d%d?)%.(%d%d)%.?(%d*)$") -- "15.01", "15.01.2027"; after a day it is an hour
-    if dd and not r.due and not r.onDay and (yy == "" or yy:match("^2%d%d%d$")) and b ~= "zl" and b ~= "kg" then
-        dd, mm = tonumber(dd), tonumber(mm)
-        local y = tonumber(yy) or (civil(now))
-        if mm >= 1 and mm <= 12 and dd >= 1 and dd <= monthDays(y, mm) then
-            local due = dayOf(y, mm, dd)
-            if yy == "" and due < now then due = addMonths(due, 12, dd) end
-            if due >= now then r.due = due return 1 end
-        end
+    local dd, mm, yy = a:match("^(%d%d?)%.(%d%d)%.?(%d*)$") -- "15.01", "15.01.2027"
+    if dd and (yy == "" or yy:match("^2%d%d%d$")) and not MEASURE[b] then
+        mm = tonumber(mm)
+        local due = dateOf(mm, tonumber(dd), tonumber(yy))
+        -- after a day "15.10" is an hour, "15.01" is not
+        local that = due and (r.due == due or r.onDay == weekday(due))
+        local hour = (r.due or r.onDay) and yy == "" and clock(a) and (mm % 10 == 0 or mm % 5 == 0 and not that)
+        if due and not hour then r.due = due return 1 end
     end
     if a:match("^%d%d?:%d%d$") and clock(a) then r.time = clock(a) return 1 end
     local d = dayNumber(a)
     if d and MONTH_WORD[b] then
-        local y, m = civil(now), MONTH_WORD[b]
         local said = c:match("^2%d%d%d$")
-        if said then y = tonumber(said) end
-        if d > monthDays(y, m) then return 0 end
-        local due = dayOf(y, m, d)
-        if said and due < now then return 0 end
-        if due < now then due = addMonths(due, 12, d) end
+        local due = dateOf(MONTH_WORD[b], d, tonumber(said))
+        if not due then return 0 end
         r.due = due
         if not said then return 2 end
         local e = w[i + 3]
@@ -443,7 +464,14 @@ local function leftover(kept)
         local w, before = fold(raw):gsub("[,%.!;]+$", ""), fold(kept[i - 1] or "")
         local days = DAY_WORD[w] or DAYS_WORD[w] or UNIT[w] == "week" or UNIT[w] == "month" or w == "miesiaca" or w == "dziennie"
         if days and before ~= "na" and before ~= "caly" then return before ~= "" and (kept[i - 1] .. " " .. raw) or raw end
-        if MONTH_WORD[w] and before:match("^%d+%.?$") then return kept[i - 1] .. " " .. raw end
+        if MONTH_WORD[w] and before:match("^%d") or w == "roku" and NEXT[before]
+            or UNIT[w] == "day" and (before == "kilka" or before == "pare") then return kept[i - 1] .. " " .. raw end
+        if w:match("^godzin") and (before == "co" or fold(kept[i - 2] or "") == "co") then return "co … " .. raw end
+        local d, m = w:match("^(%d%d?)%.(%d%d?)$")
+        if not d then d, m = w:match("^(%d%d?)%.(%d%d?)%.2%d%d%d$") end
+        if not d then d, m = w:match("^%d%d?%-(%d%d?)%.(%d%d?)$") end
+        d, m = tonumber(d), tonumber(m)
+        if d and d >= 1 and d <= 31 and m >= 1 and m <= 12 and not MEASURE[fold(kept[i + 1] or "")] then return raw end -- "31.04", "15.1"
         if w == "od" and (kept[i + 1] or ""):match("^%d") then return raw .. " " .. kept[i + 1] end
     end
 end
@@ -457,23 +485,39 @@ local function parse(text)
     local r, kept = {}, {}
     local i, near, afterDay = 1, false, false
     while i <= #words do
+        local had = { due = r.due, onDay = r.onDay, time = r.time, part = r.part, every = r.every }
         local used = phrase(plain, words, i, r, near)
         if used > 0 then
+            for k, v in pairs(had) do -- said twice: "rano i wieczorem", "5 stycznia i 19 stycznia"
+                if r[k] ~= v then r.unclear = r.unclear or table.concat(words, " ", i, i + used - 1) end
+            end
             i, near = i + used, true
             afterDay = r.due ~= nil or r.onDay ~= nil
-        elseif afterDay and i == #words and not r.time and clock(plain[i]) then
-            r.time = clock(plain[i]) -- "jutro 15"
+        elseif afterDay and (i == #words or plain[i]:find("%.")) and not r.time and clock(plain[i]) then
+            r.time = clock(plain[i]) -- "jutro 15", "jutro 15.30 dentysta"
             i = i + 1
         else
             kept[#kept + 1] = words[i]
             i, near, afterDay = i + 1, false, false
         end
     end
+    if r.onDay and r.due and r.every ~= "week" and not r.unclear then
+        if r.weeks then -- "w sobotę za tydzień": a week after the coming one
+            r.due, r.onDay = nextWeekday(today() - 1, r.onDay) + 7 * r.weeks, nil
+        elseif r.monday then -- "w przyszłym tygodniu w piątek"
+            r.due, r.onDay = r.monday + r.onDay - 1, nil
+        elseif weekday(r.due) ~= r.onDay then
+            local _, m, d = civil(r.due)
+            r.unclear = onDay(r.onDay) .. ", " .. d .. " " .. MONTH_GEN[m]
+        end
+    end
+    -- two times that do not agree: neither is taken
+    if r.unclear then return { label = capital(normalize(text)), unclear = r.unclear } end
     dropOpening(kept)
     local label = normalize(table.concat(kept, " ")):gsub("[,;%s]+$", "")
     if label == "" then return { label = capital(normalize(text)) } end -- only a date: it is the name
     r.label = capital(label)
-    r.unclear = r.unclear or leftover(kept)
+    r.unclear = leftover(kept)
     if r.time then
         local h, m = r.time:match("^(%d+):(%d+)$")
         h = tonumber(h)
@@ -501,11 +545,11 @@ local function schedule(t, r)
     if r.every == "week" then
         t.days = r.days or { r.onDay or weekday(r.due or now) }
     end
-    if r.due then
-        t.due = r.due
-    elseif r.every == "week" then
-        t.due = now
+    if r.every == "week" then
+        t.due = r.due or now -- "co sobotę od 1 stycznia": the first Saturday from then
         while not hasDay(t.days, weekday(t.due)) do t.due = t.due + 1 end
+    elseif r.due then
+        t.due = r.due
     elseif r.onDay then
         t.due = nextWeekday(now - 1, r.onDay)
     elseif r.every == "month" and r.dom then
@@ -633,11 +677,13 @@ local function minutes(t)
     return t.part and PART_ORDER[t.part] or 0
 end
 
-local function sorted()
+-- The soonest first; due: other days to sort by, by id
+local function sorted(due)
     local now, out = today(), {}
+    due = due or {}
     for i, t in ipairs(tasks) do out[i] = t end
     table.sort(out, function(a, b)
-        local da, db = math.max(a.due, now), math.max(b.due, now)
+        local da, db = math.max(due[a.id] or a.due, now), math.max(due[b.id] or b.due, now)
         if da ~= db then return da < db end
         local ma, mb = minutes(a), minutes(b)
         if ma ~= mb then return ma < mb end
@@ -827,7 +873,7 @@ function addNew(label, r)
     schedule(new, copy(r))
     local dated = not r.every and (r.due or r.onDay) -- "dentysta za tydzień" beside "dentysta 15 stycznia"
     for _, t in ipairs(tasks) do
-        if key(t.label) == key(label) and (not dated or t.every or t.due == new.due or t.due < today()) then
+        if key(t.label) == key(label) and (not dated or t.every or t.due == new.due) then
             return { id = t.id, added = false, text = "Już jest: " .. said(t) .. "." }
         end
     end
@@ -857,11 +903,18 @@ end
 
 -- A repeating job somebody did today, waiting for its next day
 local function doneToday(t)
-    if not t.every or t.due <= today() then return false end
-    for _, f in ipairs(finished) do
-        if f.task.id == t.id and f.day == today() then return true end
+    if not t.every or t.due <= today() then return nil end
+    for i = #finished, 1, -1 do
+        local f = finished[i]
+        if f.task.id == t.id and f.day == today() then return f end
     end
-    return false
+end
+
+-- A deleted or done job back on the list
+local function bring(item)
+    local t = copy(item)
+    if byId(t.id) then t.id = newId() end
+    tasks[#tasks + 1] = t
 end
 
 --- Tick a job off, by name; a repeating one comes back on its next day, and is not done twice a day.
@@ -888,8 +941,10 @@ local function undo(id)
                     end
                 end
                 if t.due == f.after then t.due, t.anchor = f.task.due, f.task.anchor end -- else changed since: it stays
-            elseif not byKey(key(f.task.label), f.task.due) then
-                tasks[#tasks + 1] = copy(f.task)
+            else
+                -- added again since: that one stands for it; one that was there before does not
+                local same = byKey(key(f.task.label), f.task.due)
+                if not same or tonumber(same.id) < tonumber(f.id) then bring(f.task) end
             end
             changed()
             return true
@@ -908,7 +963,7 @@ function plugin:postpone(text, to)
         r = parse("x " .. to)
         if DAY_WORD[fold(normalize(to))] then r = { onDay = DAY_WORD[fold(normalize(to))] } end
         if not r.onDay and r.days and #r.days == 1 then r.onDay = r.days[1] end -- "w niedziele" typed without ę
-        if not (r.due or r.onDay) then return nil, "nie wiem, na kiedy: „" .. normalize(to) .. "”" end
+        if r.unclear or not (r.due or r.onDay) then return nil, "nie wiem, na kiedy: „" .. normalize(to) .. "”" end
     end
     t.due = r.due or (r.onDay and nextWeekday(today(), r.onDay)) or math.max(today(), t.due) + 1
     if r.part or r.time then t.part, t.time = r.part, r.time end
@@ -1134,6 +1189,7 @@ local function todayValues(o)
     local _, m, d = civil(now)
     if math.abs(os.time() - state.viewAt) > VIEW_IDLE then state.view, state.page = "dzis", 1 end
     local rows, later, fixed, left = {}, {}, {}, 0
+    local byTask, place = {}, {}
     for _, t in ipairs(list) do
         local late = t.due < now
         local row = { id = t.id, due = t.due, label = t.label, open = true, wait = t.due <= now,
@@ -1145,7 +1201,17 @@ local function todayValues(o)
         else
             later[#later + 1] = row
         end
-        if t.every then fixed[#fixed + 1] = row end
+        if t.every then
+            byTask[t.id] = copy(row)
+            local f = doneToday(t) -- ticked here too, in its place: a second tap takes it back
+            if f then
+                byTask[t.id].kind, byTask[t.id].arg = "done", "f" .. f.id
+                place[t.id] = f.task.due
+            end
+        end
+    end
+    for _, t in ipairs(sorted(place)) do
+        if t.every then fixed[#fixed + 1] = byTask[t.id] end
     end
     for i = #finished, 1, -1 do
         local f = finished[i]
@@ -1184,7 +1250,7 @@ local function todayValues(o)
         v[k .. "on"] = r ~= nil
         if r then
             v[k .. "id"], v[k .. "label"], v[k .. "kind"] = r.id, r.label, r.kind
-            v[k .. "arg"] = r.due and (r.id .. ":" .. r.due) or r.id
+            v[k .. "arg"] = r.arg or r.due and (r.id .. ":" .. r.due) or r.id
             v[k .. "sub"] = r.sub ~= "" and r.sub or "dziś"
             v[k .. "open"], v[k .. "wait"] = r.open == true, r.wait == true
             v[k .. "sel"] = e ~= nil and e.id == r.id
@@ -1199,7 +1265,9 @@ plugin:widget("dzis", {
     values = todayValues,
     actions = {
         view = function(_, name)
-            state.view, state.page, state.viewAt = name, 1, os.time()
+            for _, x in ipairs(VIEWS) do
+                if x == name then state.view, state.page, state.viewAt = name, 1, os.time() end
+            end
         end,
         page = function(_, arg)
             local name, n = tostring(arg):match("^(%a+):(%d+)$")
@@ -1210,6 +1278,7 @@ plugin:widget("dzis", {
             end
         end,
         toggle = function(_, id)
+            state.viewAt = os.time()
             local fin = type(id) == "string" and id:match("^f(%d+)$")
             if fin then
                 undo(fin)
@@ -1223,6 +1292,7 @@ plugin:widget("dzis", {
                 if doneToday(t) then return end
                 return "Termin się zmienił: " .. t.label .. ", " .. dayWhen(t.due)
             end
+            if doneToday(t) then return "Już zrobione: " .. t.label .. ". Następnym razem " .. dayWhen(t.due) end
             complete(t)
         end,
         edit = function(_, id)
@@ -1230,6 +1300,7 @@ plugin:widget("dzis", {
             if byId(id) then openEditor(tostring(id)) end
         end,
         tomorrow = function(_, id)
+            state.viewAt = os.time()
             local t = byId(id)
             if not t or t.due > today() then return end
             t.due = today() + 1
@@ -1499,7 +1570,7 @@ plugin:widget("edytor", {
             state.gone = nil
             if g.kind == "job" then
                 if byKey(key(g.item.label), g.item.due) or #tasks >= MAX_TASKS then return end
-                tasks[#tasks + 1] = copy(g.item)
+                bring(g.item)
                 changed()
                 return "Przywrócono: " .. g.item.label
             end

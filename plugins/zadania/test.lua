@@ -119,6 +119,29 @@ for text, want in pairs({
     ["oddać książkę do 5 stycznia"] = "Oddać książkę @14",
     ["ze strychu przynieść bombki"] = "Ze strychu przynieść bombki @0",
     ["przypomnij mi, że jutro dentysta"] = "Dentysta @1",
+    -- the second review
+    ["dentysta w piątek 15.01"] = "Dentysta @24",
+    ["dentysta w piątek 15.01 o 9"] = "Dentysta @24 09:00",
+    ["dentysta 15.01 w piątek"] = "Dentysta @24",
+    ["we wtorek 29.12 fryzjer"] = "Fryzjer @7",
+    ["dentysta w piątek 15.10"] = "Dentysta @3 15:10",
+    ["jutro 15.30 dentysta"] = "Dentysta @1 15:30",
+    ["dentysta w sobotę za tydzień"] = "Dentysta @11",
+    ["dentysta za tydzień w sobotę"] = "Dentysta @11",
+    ["kino za 2 tygodnie w piątek"] = "Kino @17",
+    ["kino w przyszłym tygodniu w piątek"] = "Kino @10",
+    ["siłownia co sobotę od 1 stycznia"] = "Siłownia @11 co sobotę",
+    ["tabletka co rano"] = "Tabletka @0 codziennie rano",
+    ["co wieczór tabletka"] = "Tabletka @0 codziennie wieczorem",
+    ["od jutra codziennie tabletka"] = "Tabletka @1 codziennie",
+    ["przegląd co pół roku"] = "Przegląd @182 co 6 miesięcy",
+    ["filtr co kwartał"] = "Filtr @90 co 3 miesiące",
+    ["filtr raz na pół roku"] = "Filtr @182 co 6 miesięcy",
+    ["przegląd za pół roku"] = "Przegląd @182",
+    ["zapłacić za kwartał"] = "Zapłacić za kwartał @0",
+    ["wizyta 5 styczeń"] = "Wizyta @14",
+    ["co sobotę i co niedzielę spacer"] = "Spacer @4 co sobotę i niedzielę",
+    ["kupić 2.5 kg mąki"] = "Kupić 2.5 kg mąki @0",
     ["przypomnij mi, żeby zadzwonić do administracji w sprawie cieknącego kranu w łazience na piętrze pojutrze o 15"]
         = "Zadzwonić do administracji w sprawie cieknącego kranu w łazience na piętrze @2 15:00",
 }) do
@@ -491,6 +514,19 @@ check("the standing jobs", v.tab3 == "Stałe · 2" and v.r1_label == "Wyprowadzi
     and v.r3_on == false)
 today.actions.toggle({}, v.r1_arg)
 check("ticked there too", values().r1_sub == "jutro · rano · codziennie")
+check("and shown as done", values().r1_kind == "done" and values().r1_arg:sub(1, 1) == "f")
+today.actions.toggle({}, values().r1_arg)
+check("a second tap there takes it back", values().r1_kind == "open" and plugin:items()[1].day == 0)
+today.actions.toggle({}, values().r1_arg)
+today.actions.view({}, "pozniej")
+check("tomorrow's is not done today as well", today.actions.toggle({}, values().r1_arg) == "Już zrobione: Wyprowadzić psa. Następnym razem jutro"
+    and plugin:items()[1].day == 1)
+clock = clock + 60
+today.actions.toggle({}, "999")
+clock = clock + 60
+check("a tap keeps the view", values().view == "pozniej")
+today.actions.view({}, true)
+check("a view that is not there", values().view == "pozniej")
 clock = clock + 91
 v = values()
 check("the list goes back to today", v.view == "dzis" and v.r1_kind == "done" and v.r2_kind == "later")
@@ -500,11 +536,14 @@ check("a page that is not there", values().view == "dzis" and values().pages == 
 
 reset()
 for _, text in ipairs({ "tabletka 2 razy dziennie", "codziennie o 7 i 19 leki", "urlop od 5 do 10 stycznia", "raport 31 lutego",
-    "w ostatni piątek miesiąca raport", "kino w sobotę albo niedzielę" }) do
+    "w ostatni piątek miesiąca raport", "kino w sobotę albo niedzielę", "dentysta w piątek 16.01", "wizyta 15.1", "wizyta 31.04",
+    "wizyta 15.01.2026", "urlop 5-10 stycznia", "przegląd w przyszłym roku", "leki codziennie rano i wieczorem",
+    "szkło 5 stycznia i 19 stycznia", "leki o 7 i o 19", "wizyta 29.02", "krople co 2 godziny", "oddać książkę za kilka dni" }) do
     local ok, why = plugin:submit(text)
     check("not guessed: " .. text, ok == false and why:find("Nie rozumiem terminu") ~= nil and #plugin:items() == 0)
 end
 check("nor by voice, nor as a tile", env.callAction("add", { task = "raport 32 stycznia" }) == nil and plugin:addReady("tabletka 3 razy dziennie") == false)
+check("nor postponed to", plugin:add("a") and plugin:postpone("a", "5 stycznia i 19 stycznia") == nil and plugin:remove("a") ~= nil)
 plugin:submit("plan tygodnia: dzień tygodniu")
 check("sent again it is a name", plugin:submit("plan tygodnia: dzień tygodniu") ~= false and #plugin:items() == 1)
 for _, text in ipairs({ "dzieci mają lekcje", "obiad na tydzień", "Dzień Babci kwiaty", "zapłacić za prąd", "kupić od sąsiada jajka", "kupić 2 kg jabłek" }) do
@@ -521,6 +560,43 @@ check("done takes the sooner", plugin:done("dentysta") ~= nil and plugin:items()
 today.actions.view({}, "dzis")
 today.actions.toggle({}, values().r1_id)
 check("and undo brings it back beside the other", #plugin:items() == 2)
+
+reset()
+for _, x in ipairs({ "a", "b", "c" }) do plugin:add(x .. " codziennie") end
+today.actions.view({}, "stale")
+today.actions.toggle({}, values().r1_arg)
+v = values()
+check("a ticked standing job stays in its place", v.r1_label == "A" and v.r1_kind == "done" and v.r2_label == "B" and v.r3_label == "C")
+
+at(2026, 12, 24)
+reset()
+plugin:add("dentysta 25 grudnia")
+at(2026, 12, 27)
+check("a late one does not block a new day", plugin:add("dentysta 15 stycznia").added)
+at(2027, 12, 22)
+check("29 February of the next year", one("wizyta 29.02") == "Wizyta @69")
+at(2026, 12, 22, 18)
+
+reset()
+plugin:add("dentysta dziś")
+plugin:add("dentysta jutro")
+local first = values().r1_arg
+today.actions.toggle({}, first)
+plugin:postpone("dentysta", "dziś")
+today.actions.toggle({}, values().r2_arg)
+check("undo does not lose a job that met another of its name", #plugin:items() == 2 and values().r3_on == false)
+
+reset()
+plugin:add("pies codziennie")
+today.actions.toggle({}, values().r1_arg)
+local ticked = values().r1_arg
+today.actions.edit({}, plugin:items()[1].id)
+plugin:rename("kot")
+remove()
+remove()
+today.actions.toggle({}, ticked)
+act.undo(OPT, ev().undo)
+check("two brought back are two jobs", #plugin:items() == 2 and plugin:items()[1].id ~= plugin:items()[2].id)
 
 reset()
 plugin:submit("umyć okna co miesiąc")
