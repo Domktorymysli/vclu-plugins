@@ -159,7 +159,7 @@ local _, missing = env.drawWidget("lamp", { lamp = "x" })
 check("a widget of an unknown lamp says so", missing and missing:find("no lamp"))
 local v = values()
 local total
-check("colours are the ones SLcontrol shows, in sRGB", v.colour == "#e8ffd1" and v.c2_1 == "#e1f6ff")
+check("colours are the ones SLcontrol shows, in sRGB", v.colour == "#e8ffd1" and dol:getState().hex == "#e8ffd1" and v.c2_1 == "#e1f6ff")
 check("the day is drawn from the lamp's schedule", v.s0 and v.s4 and not v.s5 and v.y2 < v.y1 and v.now > 40)
 spec.actions.colour({ lamp = "dol" }, 14)
 v = values()

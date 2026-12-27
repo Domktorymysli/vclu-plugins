@@ -53,7 +53,7 @@ przechodzi w tryb ręczny. Na telefonie dashboard pokazuje się po dodaniu `:rem
 | `setColour(kolor, cb)`, `setBrightness(0-100)` | jedno z dwojga |
 | `switchOn()`, `switchOff()`, `toggle()`, `isOn()` | jak ściemniacz |
 | `getValue()` 0..1, `getBrightness()` 0-100, `getMode()`, `getColour()`, `isOnline()` | stan z ostatniego odczytu |
-| `getState()` | wszystko: `mode`, `brightness`, `colour`, `channels` (4 kanały LED w %), `schedule`, `model`, `mac`, `online`, `lastError` |
+| `getState()` | wszystko: `mode`, `brightness`, `colour`, `hex` (ten kolor jako `#rrggbb`), `channels` (4 kanały LED w %), `schedule`, `model`, `mac`, `online`, `lastError` |
 | `onChange(cb)` | zmiana jasności; zwraca funkcję, która wypisuje |
 | `refresh(cb)` | odczyt teraz |
 

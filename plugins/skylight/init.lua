@@ -496,6 +496,7 @@ function Lamp:getState()
     return {
         id = self._id, name = self._name, ip = self._ip, model = info.model, mac = info.mac,
         mode = self._mode, brightness = self._level, colour = colourName(self._colour),
+        hex = HEX[(self._colour or -1) + 1], -- the colour as SLcontrol shows it
         channels = self._channels, schedule = schedule,
         online = self._online, lastError = self._lastError
     }
