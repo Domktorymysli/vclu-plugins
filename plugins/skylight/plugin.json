@@ -1,0 +1,23 @@
+{
+  "id": "skylight",
+  "name": "Skylight Hyperbar",
+  "version": "0.1.0",
+  "description": "Skylight Hyperbar aquarium lamps over their local HTTP API: schedule, manual colour and brightness, off",
+  "api": 2,
+  "requires": {
+    "vclu": ">=1.13.0"
+  },
+  "permissions": {
+    "lan": {
+      "ports": [
+        80
+      ],
+      "why": {
+        "pl": "Odczyt stanu i sterowanie lampami Skylight w sieci domowej",
+        "en": "Reads and controls the Skylight lamps on the home network"
+      }
+    }
+  },
+  "author": "vCLU",
+  "config": {}
+}

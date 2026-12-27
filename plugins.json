@@ -490,6 +490,24 @@
         "init.lua": "236919d83613f413288ece861ba5f8690f19d3b7be7d05c8611aa59d7d25e601",
         "README.md": "1a1eb2979348f9277db283fc64d0dd80b695ed3e02ece9e0c81d7aaaec230cfe"
       }
+    },
+    {
+      "id": "skylight",
+      "name": "Skylight Hyperbar",
+      "version": "0.1.0",
+      "description": "Lampy akwariowe Skylight Hyperbar przez lokalne API: harmonogram, kolor, jasność",
+      "category": "devices",
+      "author": "vCLU",
+      "path": "plugins/skylight",
+      "tags": [
+        "skylight",
+        "aquarium",
+        "light",
+        "factory"
+      ],
+      "requires": {
+        "vclu": ">=1.13.0"
+      }
     }
   ]
 }
