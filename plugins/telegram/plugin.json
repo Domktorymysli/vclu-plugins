@@ -16,8 +16,8 @@
     },
     "notifyChannel": {
       "why": {
-        "pl": "wysyła na Telegram powiadomienia, które skierujesz do niego na stronie Powiadomienia",
-        "en": "sends to Telegram the notifications you route to it on the Notifications page"
+        "pl": "wysyła na czaty z ustawień pluginu powiadomienia, które skierujesz do nich na stronie Powiadomienia",
+        "en": "sends the notifications you route to it on the Notifications page to the chats in the plugin's settings"
       }
     }
   },
@@ -51,7 +51,12 @@
     "chatId": {
       "type": "string",
       "required": false,
-      "description": "Domyślny ID chatu do wysyłania wiadomości"
+      "description": "Domyślny ID chatu do wysyłania wiadomości; bez channels także kanał powiadomień „Telegram”"
+    },
+    "channels": {
+      "type": "string",
+      "required": false,
+      "description": "Kanały powiadomień vclu, do 4: nazwa=chat id, np. rodzina=-100123456, jan=42"
     },
     "defaultParseMode": {
       "type": "string",

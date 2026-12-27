@@ -590,12 +590,28 @@ function M.install(opts)
     function Plugin:onInit(cb) self._init = cb end
     function Plugin:onCleanup(cb) self._cleanup = cb end
 
-    -- notifications: plugin:notify is recorded, a channel is kept for the test to call its send
+    -- notifications: plugin:notify is recorded, a channel is kept for the test to call its send;
+    -- notifyChannel refuses what vclu 1.17 refuses (name, fields, label, a fifth channel)
     env.notified, env.channels = {}, {}
     function Plugin:notify(n) env.notified[#env.notified + 1] = deepCopy(n); return "n1" end
     function Plugin:notifyChannel(name, spec)
+        if type(name) ~= "string" or #name > 32 or not name:match("^[a-z][a-z0-9_]*$") then
+            error("plugin:notifyChannel: name is lower-case letters, digits and _ (at most 32)", 0)
+        end
+        for k in pairs(spec) do
+            if k ~= "label" and k ~= "send" then error("plugin:notifyChannel: unknown field " .. tostring(k), 0) end
+        end
+        local label = spec.label
+        if type(label) ~= "string" or label:match("^%s*$") or #label > 40 or label:find("%c") then
+            error("plugin:notifyChannel: label is a string of 1 to 40 bytes", 0)
+        end
+        if type(spec.send) ~= "function" then error("plugin:notifyChannel: send is function(msg)", 0) end
+        if env.channels[name] then error("plugin:notifyChannel: channel " .. name .. " is already registered", 0) end
+        local n = 0
+        for _ in pairs(env.channels) do n = n + 1 end
+        if n >= 4 then error("plugin:notifyChannel: at most 4 channels a plugin", 0) end
         env.channels[name] = spec
-        return "@vclu/" .. tostring(self.id) .. ":" .. name
+        return tostring(self.id) .. ":" .. name
     end
 
     _G.Plugin = Plugin
