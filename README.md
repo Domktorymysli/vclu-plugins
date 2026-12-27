@@ -25,7 +25,7 @@ handle any number of them.
 | [influx-metrics](plugins/influx-metrics/) | Sends metrics to InfluxDB, Telegraf or VictoriaMetrics | factory |
 | [musiccast](plugins/musiccast/) | Yamaha MusicCast receivers and speakers through their local API | factory |
 | [pse-rce](plugins/pse-rce/) | Polish market energy price (RCE) from PSE: today and tomorrow, what PV surplus is worth under net-billing | factory |
-| [aquarium](plugins/aquarium/) | An aquarium widget for dashboards: fish, light, aeration and heater tied to the house | widget |
+| [aquarium](plugins/aquarium/) | An aquarium widget for dashboards: fish, light, aeration and heater tied to the house, or your whole planted tank | widget |
 | [devices](plugins/devices/) | Dashboard widgets for home devices: heat recovery unit, heat pump, air conditioner, roller blind, solar, EV charger, energy meter, alarm zones, gate, media player, analog clock | widget |
 | [christmas-tree](plugins/christmas-tree/) | A Christmas tree widget for dashboards: its lights follow the real tree, buttons switch the tree, lights and star, a countdown to Christmas Eve | widget |
 | [zadania](plugins/zadania/) | Household jobs, one-off and repeating: widgets to tick off and edit them, voice and agent actions | widget |

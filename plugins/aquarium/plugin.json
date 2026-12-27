@@ -1,8 +1,8 @@
 {
   "id": "aquarium",
   "name": "Akwarium",
-  "version": "1.0.1",
-  "description": "Akwarium na dashboard: ryby płyną szybciej w cieplejszej wodzie, światło, napowietrzanie i grzałka pokazują stan z domu",
+  "version": "1.1.0",
+  "description": "Akwarium na dashboard: ryby płyną szybciej w cieplejszej wodzie, światło, napowietrzanie i grzałka pokazują stan z domu. Także widok całego zbiornika z lampą, który obsadzasz sam",
   "api": 2,
   "requires": {
     "vclu": ">=1.15.0"

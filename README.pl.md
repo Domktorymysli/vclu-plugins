@@ -24,7 +24,7 @@ w Twoim kodzie przez `create()`, więc jeden plugin obsłuży ich dowolnie wiele
 | [influx-metrics](plugins/influx-metrics/) | Wysyła metryki do InfluxDB, Telegrafa albo VictoriaMetrics | fabryka |
 | [musiccast](plugins/musiccast/) | Amplitunery i głośniki Yamaha MusicCast przez ich lokalne API | fabryka |
 | [pse-rce](plugins/pse-rce/) | Rynkowa cena energii (RCE) z PSE: dziś i jutro, ile warta jest nadwyżka w net-billingu | fabryka |
-| [aquarium](plugins/aquarium/) | Akwarium na dashboard: ryby, światło, napowietrzanie i grzałka połączone z domem | widget |
+| [aquarium](plugins/aquarium/) | Akwarium na dashboard: ryby, światło, napowietrzanie i grzałka połączone z domem, albo cały Twój zbiornik | widget |
 | [devices](plugins/devices/) | Widgety urządzeń na dashboard: rekuperator, pompa ciepła, klimatyzator, roleta, fotowoltaika, ładowarka, licznik energii, alarm, brama, odtwarzacz, zegar analogowy | widget |
 | [christmas-tree](plugins/christmas-tree/) | Choinka na dashboard: lampki idą za prawdziwą choinką, przyciski włączają choinkę, lampki i gwiazdę, odliczanie do Wigilii | widget |
 | [zadania](plugins/zadania/) | Domowe zadania, jednorazowe i powtarzalne: widgety do odhaczania i edycji, akcje dla głosu i agentów | widget |

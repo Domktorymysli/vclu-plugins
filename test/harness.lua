@@ -562,6 +562,13 @@ function M.install(opts)
             return canvas(g.children)
         end
         function c:size(w, h) env.drawn.size = { w, h } return self end
+        function c:symbol(name)
+            local children = {}
+            env.drawn.symbols = env.drawn.symbols or {}
+            if env.drawn.symbols[name] then error('s:symbol: "' .. name .. '" is already defined', 2) end
+            env.drawn.symbols[name] = children
+            return canvas(children)
+        end
         function c:fog(v) env.drawn.fog = v return self end
         function c:i18n(t) env.drawn.i18n = t return self end
         return c

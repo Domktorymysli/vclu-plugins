@@ -45,6 +45,73 @@ Najprostsze akwarium to `:widget('aquarium.aquarium', 'akwa', 'Akwarium', {})`: 
 | `seed` | Inna liczba całkowita to inny układ roślin i ławic | 1 |
 | `buttons` | `false`: bez przycisków, sam podgląd | `true` |
 
+## Cały zbiornik: `aquarium.tank`
+
+Drugi widget pokazuje całe akwarium od przodu: lampę na linkach, taflę, rury filtra i to, co sam posadzisz. Woda i ściana za akwarium przyjmują kolor i jasność lampy.
+
+```lua
+local lampa = _:get('CLU212345678.DIM7401')
+
+Dashboard.new('akwarium'):section('Akwarium', 'water')
+  :widget('aquarium.tank', 'akwa', 'Akwarium', {
+      light = lampa,
+      fish  = { { kind = 'neon', count = 11 } },
+      scape = {
+          { type = 'stems', x = { 30, 95 }, height = { 60, 65, 90, 95 }, leaf = 'short' },
+          { type = 'stems', x = { 2, 28 }, height = { 95, 80 }, leaf = 'long' },
+          { type = 'rock', x = 72, width = 15, height = 54, color = '#a8695f' },
+          { type = 'lawn', x = { 24, 100 } },
+      },
+  })
+:build()
+```
+
+| Opcja | Co to jest | Domyślnie |
+|-------|------------|-----------|
+| `light` | Lampa: ściemniacz (0–1), przekaźnik, `true` albo `"on"`. Na dole pokazuje się jasność, a w słabszym świetle akwarium ciemnieje | zawsze jasno |
+| `light_color` | Kolor światła `#rrggbb`, np. funkcja, która go zwraca | biały |
+| `light_name` | Nazwa lampy na dolnym pasku | `Światło` |
+| `status` | Krótki tekst obok jasności, np. „harmonogram” | brak |
+| `controls` | Czy sterowanie światłem jest otwarte. Dodaje przycisk „Steruj światłem”, który wywołuje Twoją funkcję `toggle_controls` | bez przycisku |
+| `temp`, `temp_range` | Temperatura wody, jak wyżej | brak |
+| `fish` | Grupy ryb, jak wyżej. `kind = 'neon'` rysuje neona (także w `aquarium.aquarium`) | 11 neonów |
+| `scape` | Co jest w środku, lista poniżej (najwyżej 16 pozycji) | gotowa aranżacja |
+| `wall`, `soil` | Kolor ściany i podłoża | szary fiolet, brąz |
+| `pipes` | `false`: bez rur filtra | `true` |
+| `co2` | `true`: dyfuzor CO2 z bąbelkami | `false` |
+| `seed` | Inna liczba całkowita to inny układ liści i łodyg | 1 |
+
+Pozycje w `scape`. `x` to miejsce w procentach od lewej, `width` i `height` to procenty szerokości i głębokości wody (3–100). Rośliny łodygowe są zawsze za rybami, reszta przed nimi. W obu grupach późniejsza pozycja zasłania wcześniejszą.
+
+| `type` | Co rysuje | Klucze |
+|--------|-----------|--------|
+| `stems` | Rośliny łodygowe | `x` (`{ od, do }` albo jedno miejsce), `height` (liczba albo lista wysokości od lewej do prawej), `leaf`: `long`, `short`, `moss` albo `broad`, `density` 0,3–2, `color` i `tip` (kolor na dole i na czubku) |
+| `rock` | Skała | `x`, `width`, `height`, `color`, `shape` 1 albo 2, `moss = true` |
+| `bush` | Gęsty krzak przy dnie | `x`, `width`, `height`, `color`, `tip` (młode liście) |
+| `lawn` | Trawnik | `x = { od, do }`, `color`, `tip` |
+| `gravel` | Żwirek | `x = { od, do }`, `color` |
+
+### Sterowanie światłem pod akwarium
+
+Przycisk pokazuje i chowa inny widget na tym samym dashboardzie, tu suwak jasności:
+
+```lua
+local lampa = _:get('CLU212345678.DIM7401')
+local otwarte = false
+
+Dashboard.new('akwarium'):section('Akwarium', 'water')
+  :widget('aquarium.tank', 'akwa', 'Akwarium', {
+      light = lampa, controls = function() return otwarte end,
+  }, {
+      actions = { toggle_controls = function() otwarte = not otwarte end },
+  })
+  :slider('jasnosc', 'Jasność', 0, 100, function() return lampa:getValue() * 100 end,
+      function(v) lampa:setValue(v / 100) end, { visible = function() return otwarte end })
+:build()
+```
+
+Otwarte sterowanie widać na wszystkich ekranach z tym dashboardem.
+
 ## Przyciski
 
 Przycisk wywołuje Twoją funkcję z `opts.actions`. Plugin dostaje obiekty z domu tylko do odczytu, więc to Twój moduł decyduje, co przycisk przełącza. Jeśli funkcji nie podasz, przycisk niczego nie przełącza, tylko pokazuje podpowiedź, jak ją dodać. `buttons = false` ukrywa oba przyciski.
