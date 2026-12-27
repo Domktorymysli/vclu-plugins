@@ -5,7 +5,7 @@
   "description": "Skylight Hyperbar aquarium lamps over their local HTTP API: schedule, manual colour and brightness, off",
   "api": 2,
   "requires": {
-    "vclu": ">=1.13.0"
+    "vclu": ">=1.15.0"
   },
   "permissions": {
     "lan": {

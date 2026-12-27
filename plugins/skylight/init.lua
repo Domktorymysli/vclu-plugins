@@ -9,6 +9,10 @@
         lamp:off()
         expose(lamp, "dimmer", { path = "skylight.akwarium", name = "Akwarium", area = "Salon" })
 
+    On a dashboard, with the colour palette and the day's schedule:
+
+        :widget("skylight.lamp", "akwarium", "Akwarium", { lamp = "akwarium" })
+
     The schedule stored in the lamp is only read, never written.
 
     Protocol and colour table after (both MIT):
@@ -21,8 +25,9 @@ local plugin = Plugin:new("skylight", {
     version = "0.1.0",
     description = "Skylight Hyperbar aquarium lamps over their local HTTP API"
 })
-if type(plugin.has) ~= "function" then
-    error("@vclu/skylight needs vclu 1.13 or newer", 0)
+-- plugin:widget came with vclu 1.15
+if type(plugin.widget) ~= "function" then
+    error("@vclu/skylight needs vclu 1.15 or newer", 0)
 end
 
 local MODES = { [0] = "off", [1] = "auto", [2] = "manual", [3] = "demo" }
@@ -42,6 +47,16 @@ local COLOURS = {
     { .8, .8, .85, .3 }, { .4, .8, .9, .35 }, { .25, .5, .9, .35 }, { .1, .25, .9, .35 }, { .05, .1, .9, .35 },
     { 0, 1, 0, 0 }, { .25, 1, .3, 0 }, { .5, 1, .5, 0 }, { .65, 1, .6, 0 }, { .85, .85, .85, 0 },
     { .75, .75, .9, .15 }, { .35, .9, .9, 0 }, { 0, .75, .9, 0 }, { 0, .35, .9, 0 }, { 0, .1, .9, 0 },
+}
+
+-- How the palette shows each colour, same order
+local HEX = {
+    "#bac4fa", "#c9d7fc", "#d5e7fd", "#e5f5fe", "#f2fef7", "#edfee7", "#ecfed5", "#ebfec7", "#e8fe98", "#d9fe58",
+    "#bab7fa", "#c6c9fb", "#d2d8fc", "#e6ecfd", "#fefefe", "#fcffed", "#faffd9", "#fcfec7", "#fdff99", "#ebfe53",
+    "#b7a4f9", "#c8c1fa", "#d7d1fb", "#ece5fd", "#fdf3fb", "#fdf5ec", "#fef9ce", "#fdf3c6", "#fdf297", "#ffff54",
+    "#c191f8", "#c9b8fa", "#dac6fb", "#eedefd", "#fbe8f8", "#fceee3", "#fbebcd", "#fbe5c5", "#fae495", "#fcee4f",
+    "#cc85f8", "#ceadfa", "#debffb", "#efd2fc", "#f9dafc", "#fae2eb", "#f9dad3", "#f8d7cf", "#f8d8a6", "#f8d748",
+    "#d26bf7", "#db9af9", "#ebb7fa", "#f6c5fb", "#f7cffc", "#f8d3f3", "#f7cbe2", "#f6c7d8", "#f6c8b3", "#f5c242",
 }
 
 --------------------------------------------------------------------------------
@@ -249,6 +264,8 @@ function Lamp:_apply(mode, led, points, now)
     self._mode = mode
     self._channels = led.channels
     self._schedule = points
+    self._clock = now
+    if led.brightness > 0 then self._lastBrightness = math.min(100, led.brightness) end
     local planned, plannedColour = scheduleAt(points, now)
     self._plannedColour = plannedColour
     local brightness = 0
@@ -283,8 +300,11 @@ end
 
 -- Runs send(done(err)), then reads the lamp and compares it with took(state). Only the
 -- newest waiting command goes out, so a dragged slider does not queue up.
-function Lamp:_command(name, send, took, cb)
+-- target { mode, brightness, colour }: shown on the dashboard until the lamp is read again.
+function Lamp:_command(name, target, send, took, cb)
     cb = cb or function() end
+    self._target = target
+    self._refused = false
     local waiting = self._waiting
     self._waiting = { name = name, send = send, took = took, cb = cb }
     if waiting then
@@ -295,6 +315,10 @@ function Lamp:_command(name, send, took, cb)
         local cmd = self._waiting
         self._waiting = nil
         local function finish(state, err)
+            if not self._waiting then
+                self._target = nil
+                self._refused = err ~= nil
+            end
             if err then plugin:log("warn", self._name .. ": " .. cmd.name .. ": " .. tostring(err)) end
             done()
             cmd.cb(state, err)
@@ -316,7 +340,9 @@ end
 
 --- Run the schedule stored in the lamp.
 function Lamp:auto(cb)
-    self:_command("auto", function(done)
+    local brightness, colour = scheduleAt(self._schedule, self._clock)
+    local target = { mode = "auto", brightness = math.floor((brightness or 0) + 0.5), colour = colour }
+    self:_command("auto", target, function(done)
         self:_get("params=a", function(_, err) done(err) end)
     end, function(s) return s.mode == "auto" end, cb)
 end
@@ -324,7 +350,7 @@ end
 --- Off, until auto() or manual(): the schedule does not run meanwhile.
 function Lamp:off(cb)
     self._manualAt = nil
-    self:_command("off", function(done)
+    self:_command("off", { mode = "off", brightness = 0 }, function(done)
         self:_get("params=9", function(_, err) done(err) end)
     end, function(s) return s.mode == "off" end, cb)
 end
@@ -334,7 +360,8 @@ function Lamp:manual(colour, brightness, cb)
     local index = colourIndex(colour == nil and self:_currentColour() or colour)
     if not index then error("skylight: colour is \"A1\" to \"F10\" or 0 to 59", 2) end
     if brightness == nil then
-        brightness = (self._level or 0) > 0 and self._level or 100
+        local _, shown = self:_shown()
+        brightness = shown > 0 and shown or self._lastBrightness or 50
     end
     brightness = tonumber(brightness)
     if not brightness or brightness ~= brightness then error("skylight: brightness is 0 to 100", 2) end
@@ -344,7 +371,8 @@ function Lamp:manual(colour, brightness, cb)
     self._manualColour = index
     self._manualAt = os.time()
     local query = manualQuery(index, brightness)
-    self:_command("manual " .. colourName(index) .. " " .. brightness .. "%", function(done)
+    self:_command("manual " .. colourName(index) .. " " .. brightness .. "%",
+        { mode = "manual", brightness = brightness, colour = index }, function(done)
         if self._mode == "manual" then
             self:_get(query, function(_, err) done(err) end)
             return
@@ -366,7 +394,15 @@ function Lamp:manual(colour, brightness, cb)
     end, cb)
 end
 
+-- Mode, brightness and colour index: of the command on its way, else as last read
+function Lamp:_shown()
+    local t = self._target
+    if t then return t.mode, t.brightness, t.colour end
+    return self._mode, self._level or 0, self._colour
+end
+
 function Lamp:_currentColour()
+    if self._target and self._target.colour then return self._target.colour end
     if self._mode == "auto" then return self._plannedColour or self._manualColour or 14 end
     return self._manualColour or self._plannedColour or 14 -- 14 = B5, neutral white
 end
@@ -482,5 +518,211 @@ function plugin:create(options)
 end
 
 function plugin:getLamps() return lamps end
+
+--------------------------------------------------------------------------------
+-- Dashboard widget: modes, palette, brightness and the day, laid out as in SLcontrol
+--------------------------------------------------------------------------------
+
+local W, H = 400, 548
+local PAL = { x = 24, y = 112, w = 36.8, h = 32 }          -- palette cells
+local TRACK = { x = 62, y = 346, w = 276, h = 14 }         -- brightness
+local DAY = { x = 40, y = 412, w = 340, h = 104 }          -- schedule chart
+local MAX_POINTS = 20 -- of the schedule on the chart
+local STEPS = 8       -- colours along one line of the chart
+
+local function lampOf(o)
+    for _, l in ipairs(lamps) do
+        if l._id == o.lamp then return l end
+    end
+    error("no lamp \"" .. tostring(o.lamp) .. "\": create it with skylight:create({ id = ... }) above the dashboard", 0)
+end
+
+local function when(key, value, a, b)
+    return Draw.bind(key, { map = { [value] = a, ["else"] = b } })
+end
+
+local function mixHex(a, b, k)
+    local out = "#"
+    for i = 2, 6, 2 do
+        local x = tonumber(a:sub(i, i + 1), 16)
+        local y = tonumber(b:sub(i, i + 1), 16)
+        out = out .. string.format("%02x", math.floor(x + (y - x) * k + 0.5))
+    end
+    return out
+end
+
+local function chartX(time) return DAY.w * time / 86400 end
+local function chartY(brightness) return DAY.h * (1 - math.max(0, math.min(100, brightness)) / 100) end
+
+local function modeButton(s, x, w, mode, text, label)
+    s:group{ x = x, y = 52, press = 0.95, tap = { action = "mode", arg = mode, label = label,
+            state = when("mode", mode, true, false), area = { 0, 0, w, 36 } } }
+        :rect{ w = w, h = 36, r = 8, fill = "$raised" }
+        :rect{ w = w, h = 36, r = 8, fill = when("mode", mode, "$accent", "$accent/00") }
+        :text{ x = w / 2, y = 18, text = text, size = 13, weight = 600, maxW = w - 8,
+            fill = when("mode", mode, "$onAccent", "$text") }
+end
+
+local function stepButton(s, x, d, arg, label)
+    s:group{ x = x, y = TRACK.y + TRACK.h / 2, press = 0.88,
+            tap = { action = "step", arg = arg, label = label, area = { -22, -22, 44, 44 } } }
+        :ellipse{ rx = 15, ry = 15, fill = "$raised", stroke = "$text2", sw = 1.5 }
+        :path{ d = d, stroke = "$text", sw = 2.4, cap = "round" }
+end
+
+plugin:widget("lamp", {
+    options = {
+        lamp = { type = "string", required = true }, -- the id given to create()
+        title = { type = "string" },
+    },
+
+    draw = function(s, o)
+        local lamp = lampOf(o)
+        s:size(W, H)
+
+        -- header
+        s:rect{ w = W, h = 42, fill = "$surface2" }
+        s:ellipse{ cx = 23, cy = 21, rx = 8, fill = Draw.bind("colour"), stroke = "$text2", sw = 1.5 }
+        s:text{ x = 42, y = 21, text = o.title or lamp._name, size = 16, weight = 700, align = "left", maxW = 190 }
+        s:text{ x = W - 14, y = 21, size = 12, align = "right", maxW = 160,
+            fill = Draw.bind("status", { map = { offline = "$danger", refused = "$warn", ["else"] = "$text2" } }),
+            text = Draw.bind("status", { map = { offline = "Brak połączenia", refused = "Nie przyjęła polecenia",
+                auto = "Według harmonogramu", manual = "Sterowanie ręczne", off = "Harmonogram stoi", demo = "Pokaz" } }) }
+
+        modeButton(s, 12, 134, "auto", "Harmonogram", "Tryb: harmonogram")
+        modeButton(s, 152, 112, "manual", "Ręczny", "Tryb: ręczny")
+        modeButton(s, 270, 118, "off", "Wyłączona", "Tryb: wyłączona")
+
+        -- palette
+        for col = 1, 10 do
+            s:text{ x = PAL.x + (col - 0.5) * PAL.w, y = PAL.y - 9, text = tostring(col), size = 10, fill = "$text2" }
+        end
+        for i = 0, 59 do
+            local row = math.floor(i / 10)
+            if i % 10 == 0 then
+                s:text{ x = PAL.x - 11, y = PAL.y + (row + 0.5) * PAL.h, text = string.char(65 + row), size = 10, fill = "$text2" }
+            end
+            s:group{ x = PAL.x + (i % 10) * PAL.w, y = PAL.y + row * PAL.h, press = 0.9,
+                    tap = { action = "colour", arg = i, label = colourName(i),
+                        state = when("index", i, true, false), area = { 0, 0, PAL.w, PAL.h } } }
+                :rect{ x = 0.5, y = 0.5, w = PAL.w - 1, h = PAL.h - 1, fill = HEX[i + 1] }
+                :rect{ x = 3, y = 3, w = PAL.w - 6, h = PAL.h - 6, r = 3, fill = "#00000000", sw = 2.6,
+                    stroke = when("index", i, "#10161c", "#10161c00") }
+        end
+
+        -- brightness
+        s:text{ x = W / 2, y = 326, text = Draw.bind("level", { format = "Jasność: %d%%" }), size = 14, weight = 600 }
+        stepButton(s, 32, "M-6 0 H6", -5, "Ciemniej")
+        stepButton(s, W - 32, "M-6 0 H6 M0 -6 V6", 5, "Jaśniej")
+        local at = Draw.bind("level", { range = { 0, 100 }, to = { 0, TRACK.w }, tween = 150 })
+        local track = s:group{ x = TRACK.x, y = TRACK.y, drag = { bind = "level", action = "brightness", axis = "x",
+            track = { 0, TRACK.w }, range = { 1, 100 }, step = 1, label = "Jasność", value = "%d%%",
+            area = { -8, -15, TRACK.w + 16, 44 } } }
+        track:rect{ w = TRACK.w, h = TRACK.h, r = TRACK.h / 2, stroke = "$text2", sw = 1,
+            fill = { linear = { 0, 0, TRACK.w, 0 }, stops = { { 0, "#0c0c0c" }, { 1, "#fafafa" } } } }
+        track:group{ x = at }
+            :rect{ x = -5, y = -7, w = 10, h = 28, r = 3, stroke = "#10161c", sw = 1.5,
+                fill = { linear = { 0, -7, 0, 21 }, stops = { { 0, "#f4f7f9" }, { 1, "#8d9aa5" } } } }
+
+        -- the day; dimmed while the schedule does not run
+        s:rect{ y = 380, w = W, h = 1, fill = "$border" }
+        s:text{ x = W / 2, y = 396, text = "Harmonogram dnia", size = 12, weight = 600 }
+        local day = s:group{ x = DAY.x, y = DAY.y,
+            opacity = Draw.bind("mode", { map = { auto = 1, ["else"] = 0.4 }, tween = 300 }) }
+        for _, b in ipairs({ 0, 50, 100 }) do
+            day:rect{ y = chartY(b), w = DAY.w, h = 1, fill = "$border" }
+            day:text{ x = -6, y = chartY(b), text = b .. "%", size = 9, fill = "$text2", align = "right" }
+        end
+        for h = 0, 24, 4 do
+            day:text{ x = DAY.w * h / 24, y = DAY.h + 18, text = h .. ":00", size = 9, fill = "$text2" }
+        end
+        local long = DAY.w + DAY.h
+        for i = 0, MAX_POINTS do
+            local line = day:group{ x = Draw.bind("x" .. i), y = Draw.bind("y" .. i), rotate = Draw.bind("a" .. i),
+                show = Draw.bind("s" .. i) }
+            -- an outline: pale colours on a light theme
+            line:rect{ x = -1, y = -4.5, h = 9, r = 4.5, fill = "$text2",
+                w = Draw.bind("l" .. i, { range = { 0, long }, to = { 2, long + 2 } }) }
+            -- each step starts under the previous one's end, so no gap shows between them
+            for j = STEPS, 1, -1 do
+                line:rect{ y = -3.5, h = 7, r = 3.5, fill = Draw.bind("c" .. i .. "_" .. j),
+                    w = Draw.bind("l" .. i, { range = { 0, long }, to = { 0, long * j / STEPS } }) }
+            end
+        end
+        for i = 1, MAX_POINTS do
+            day:ellipse{ cx = Draw.bind("x" .. i), cy = Draw.bind("y" .. i), rx = 5.5, show = Draw.bind("s" .. i),
+                fill = Draw.bind("c" .. i .. "_1"), stroke = "#5b6670", sw = 1.5 }
+        end
+        local now = s:group{ x = Draw.bind("now"), y = DAY.y, show = Draw.bind("known") }
+        now:rect{ x = -0.75, y = -4, w = 1.5, h = DAY.h + 4, fill = "$ok" }
+        now:path{ d = "M-5 -8 H5 L0 -1Z", fill = "$ok" }
+    end,
+
+    values = function(o)
+        local lamp = lampOf(o)
+        local mode, brightness, colour = lamp:_shown()
+        local v = { mode = mode, status = mode, known = lamp._clock ~= nil }
+        if not lamp._online then
+            v.status = "offline"
+        elseif lamp._refused then
+            v.status = "refused"
+        end
+        if not mode then return v end
+        v.level = brightness
+        v.index = colour
+        v.colour = brightness > 0 and colour and HEX[colour + 1] or "$dim"
+        v.now = DAY.x + chartX(lamp._clock)
+
+        -- lines from midnight through the points to midnight
+        local points = lamp._schedule
+        local n = math.min(#points, MAX_POINTS)
+        if n == 0 then return v end
+        for i = 0, n do
+            local a = points[math.max(i, 1)]
+            local b = points[math.min(i + 1, n)]
+            local x1 = i == 0 and 0 or chartX(a.time)
+            local x2 = i == n and DAY.w or chartX(b.time)
+            local y1 = chartY(a.brightness)
+            local y2 = chartY(b.brightness)
+            v["x" .. i] = x1
+            v["y" .. i] = y1
+            v["s" .. i] = true
+            v["a" .. i] = math.deg(math.atan((y2 - y1) / math.max(x2 - x1, 0.001)))
+            v["l" .. i] = math.sqrt((x2 - x1) ^ 2 + (y2 - y1) ^ 2)
+            local from = HEX[a.colour + 1] or "#ffffff"
+            local to = HEX[b.colour + 1] or "#ffffff"
+            for j = 1, STEPS do
+                v["c" .. i .. "_" .. j] = mixHex(from, to, (j - 1) / (STEPS - 1))
+            end
+        end
+        return v
+    end,
+
+    actions = {
+        mode = function(o, mode)
+            local lamp = lampOf(o)
+            if mode == "auto" then lamp:auto()
+            elseif mode == "off" then lamp:off()
+            elseif mode == "manual" then lamp:manual() end
+        end,
+        colour = function(o, index) lampOf(o):manual(index) end,
+        brightness = function(o, percent) lampOf(o):manual(nil, math.max(1, percent)) end,
+        step = function(o, by)
+            local lamp = lampOf(o)
+            local _, brightness = lamp:_shown()
+            lamp:manual(nil, math.max(1, math.min(100, brightness + by)))
+        end,
+    },
+
+    strings = { en = {
+        ["Brak połączenia"] = "No connection", ["Nie przyjęła polecenia"] = "Command not taken",
+        ["Według harmonogramu"] = "On schedule", ["Sterowanie ręczne"] = "Manual control",
+        ["Harmonogram stoi"] = "Schedule stopped", ["Pokaz"] = "Demo",
+        ["Harmonogram"] = "Schedule", ["Ręczny"] = "Manual", ["Wyłączona"] = "Off",
+        ["Tryb: harmonogram"] = "Mode: schedule", ["Tryb: ręczny"] = "Mode: manual", ["Tryb: wyłączona"] = "Mode: off",
+        ["Jasność: %d%%"] = "Brightness: %d%%", ["Jasność"] = "Brightness", ["%d%%"] = "%d%%",
+        ["Ciemniej"] = "Dimmer", ["Jaśniej"] = "Brighter", ["Harmonogram dnia"] = "The day's schedule",
+    } },
+})
 
 return plugin

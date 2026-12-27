@@ -29,6 +29,19 @@ lampa:off()
 Po każdej komendzie wtyczka odczytuje lampę i sprawdza, czy ją przyjęła. Jeśli nie, zapisuje
 ostrzeżenie w logu i przekazuje błąd do funkcji zwrotnej.
 
+## Kafelek na dashboard i w aplikacji
+
+```lua
+Dashboard.new("akwarium"):name("Akwarium")
+    :section("Lampa", "lightbulb")
+    :widget("skylight.lamp", "akwarium", "Akwarium", { lamp = "akwarium" })
+    :build()
+```
+
+`lamp` to `id` z `create`; `title` zmienia nagłówek. Układ jest jak w SLcontrol: tryby, paleta kolorów,
+jasność z przyciskami − i + oraz wykres dnia z harmonogramu lampy. Dotknięcie koloru albo zmiana jasności
+przechodzi w tryb ręczny. Na telefonie dashboard pokazuje się po dodaniu `:remote(true)`.
+
 ## API
 
 | Metoda | Opis |

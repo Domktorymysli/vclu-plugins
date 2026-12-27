@@ -150,6 +150,35 @@ for _, bad in ipairs({ "G1", "A11", "A0", 60, -1, 1.5 }) do
 end
 check("a brightness that is not a number is refused", not pcall(function() dol:manual("B5", "x") end))
 
+-- Dashboard widget
+local spec = env.widgets.lamp
+local function values() return spec.values({ lamp = "dol" }) end
+local nodes = env.drawWidget("lamp", { lamp = "dol" })
+check("the widget draws", nodes ~= nil and #nodes > 60)
+local _, missing = env.drawWidget("lamp", { lamp = "x" })
+check("a widget of an unknown lamp says so", missing and missing:find("no lamp"))
+local v = values()
+local total = 0
+for _ in pairs(v) do total = total + 1 end
+check("the day is drawn from the lamp's schedule", v.s0 and v.s4 and not v.s5 and v.y2 < v.y1 and v.now > 40)
+check("values stay under vclu's 500 with a full chart", total / 5 * 21 < 450)
+spec.actions.colour({ lamp = "dol" }, 14)
+v = values()
+check("a tapped colour shows at once, brightness kept", v.mode == "manual" and v.index == 14 and v.level == 95)
+spec.actions.step({ lamp = "dol" }, -5)
+spec.actions.step({ lamp = "dol" }, -5)
+check("quick taps on minus add up", values().level == 85)
+for _ = 1, 3 do env.runTimers() end
+check("and reach the lamp", dol:getBrightness() == 85 and dol:getColour() == "B5" and dol._target == nil)
+spec.actions.mode({ lamp = "dol" }, "off")
+env.runTimers()
+spec.actions.mode({ lamp = "dol" }, "manual")
+env.runTimers()
+check("manual after off comes back as it was", dol:getBrightness() == 85 and dol:getColour() == "B5")
+spec.actions.mode({ lamp = "dol" }, "auto")
+env.runTimers()
+check("back on the schedule", values().mode == "auto" and values().status == "auto")
+
 -- Failures
 T.refuse = "^ctrl=74"
 n = #env.http
@@ -164,12 +193,14 @@ small.deaf = true
 T.fault = nil
 dol:off(function(_, err) T.fault = err end)
 env.runTimers()
-check("a command the lamp ignores is reported", T.fault and T.fault:find("did not take"))
+check("a command the lamp ignores is reported", T.fault and T.fault:find("did not take")
+    and values().status == "refused")
 small.deaf = false
 
 small.down = true
 _, got = env.tick("skylight_dol")
-check("a lamp that does not answer is offline", got.err == "timeout" and not dol:isOnline())
+check("a lamp that does not answer is offline", got.err == "timeout" and not dol:isOnline()
+    and values().status == "offline")
 check("the other lamp is not affected", gora:isOnline())
 small.down = false
 small.led = "1\t2026\t12\t27\t14\t08\t20"
