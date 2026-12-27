@@ -49,14 +49,14 @@ local COLOURS = {
     { .75, .75, .9, .15 }, { .35, .9, .9, 0 }, { 0, .75, .9, 0 }, { 0, .35, .9, 0 }, { 0, .1, .9, 0 },
 }
 
--- How the palette shows each colour, same order
+-- How SLcontrol shows each colour (sRGB), same order
 local HEX = {
-    "#bac4fa", "#c9d7fc", "#d5e7fd", "#e5f5fe", "#f2fef7", "#edfee7", "#ecfed5", "#ebfec7", "#e8fe98", "#d9fe58",
-    "#bab7fa", "#c6c9fb", "#d2d8fc", "#e6ecfd", "#fefefe", "#fcffed", "#faffd9", "#fcfec7", "#fdff99", "#ebfe53",
-    "#b7a4f9", "#c8c1fa", "#d7d1fb", "#ece5fd", "#fdf3fb", "#fdf5ec", "#fef9ce", "#fdf3c6", "#fdf297", "#ffff54",
-    "#c191f8", "#c9b8fa", "#dac6fb", "#eedefd", "#fbe8f8", "#fceee3", "#fbebcd", "#fbe5c5", "#fae495", "#fcee4f",
-    "#cc85f8", "#ceadfa", "#debffb", "#efd2fc", "#f9dafc", "#fae2eb", "#f9dad3", "#f8d7cf", "#f8d8a6", "#f8d748",
-    "#d26bf7", "#db9af9", "#ebb7fa", "#f6c5fb", "#f7cffc", "#f8d3f3", "#f7cbe2", "#f6c7d8", "#f6c8b3", "#f5c242",
+    "#b7c5ff", "#c5d8ff", "#d1e8ff", "#e1f6ff", "#effff6", "#e9ffe5", "#e8ffd1", "#e6ffc1", "#e3ff89", "#cfff21",
+    "#bab7ff", "#c5c9ff", "#d1d8ff", "#e5ecff", "#ffffff", "#fbffeb", "#f9ffd5", "#fbffc1", "#fcff89", "#e7ff01",
+    "#bba3ff", "#cac1ff", "#d8d1ff", "#eee5ff", "#fff3fc", "#fff5eb", "#fff9c9", "#fff2c1", "#fff189", "#ffff00",
+    "#ca8fff", "#cdb7ff", "#dec5ff", "#f2ddff", "#ffe7f9", "#ffede2", "#ffeac9", "#ffe4c1", "#ffe389", "#ffed01",
+    "#d881ff", "#d5abff", "#e4bdff", "#f5d1ff", "#ffd8ff", "#ffe1eb", "#ffd9d1", "#ffd5cd", "#ffd69f", "#ffd501",
+    "#e164ff", "#e696ff", "#f5b4ff", "#ffc3ff", "#ffcdff", "#ffd1f5", "#ffc9e3", "#ffc5d8", "#ffc6af", "#ffc000",
 }
 
 --------------------------------------------------------------------------------
@@ -114,7 +114,7 @@ local function decodeText(hex)
 end
 
 local function parseInfo(body)
-    local name, model, mac = trim(body):match("^(%x*)\t(%x+)\t(%x+)")
+    local name, model, mac = tostring(body):match("^[\r\n]*(%x*)\t(%x+)\t(%x+)") -- the name may be empty
     if not mac or #mac ~= 12 then return nil end
     return { name = decodeText(name), model = decodeText(model), mac = mac:upper() }
 end
@@ -132,9 +132,11 @@ local function parseLed(body)
     return { channels = channels, brightness = f[6], colour = f[7] }
 end
 
+-- Seconds since midnight; false when the lamp does not know the time (after a power cut)
 local function parseClock(body)
     local f = numbers(body, 7)
-    if not f or f[2] < 2000 then return nil end
+    if not f then return nil end
+    if f[2] < 2020 then return false end
     return f[5] * 3600 + f[6] * 60 + f[7]
 end
 
@@ -241,7 +243,7 @@ function Lamp:_read(cb)
                 self:_ask("ctrl=g31", parseSchedule, function(points, err3)
                     if not points then fail(err3) return end
                     self:_ask("ctrl=g1", parseClock, function(now, err4)
-                        if not now then fail(err4) return end
+                        if now == nil then fail(err4) return end
                         self:_apply(mode, led, points, now)
                         cb(self:getState())
                     end)
@@ -264,24 +266,40 @@ function Lamp:_apply(mode, led, points, now)
     self._mode = mode
     self._channels = led.channels
     self._schedule = points
-    self._clock = now
+    self._clock = now or nil
+    self._refused = false
     if led.brightness > 0 then self._lastBrightness = math.min(100, led.brightness) end
     local planned, plannedColour = scheduleAt(points, now)
     self._plannedColour = plannedColour
-    local brightness = 0
+    local brightness
     local colour
+    if mode == "off" then brightness = 0 end
     if mode == "manual" then
         brightness = led.brightness
         colour = led.colour
         self._manualColour = led.colour
     elseif mode == "auto" then
-        brightness = planned or 0
+        brightness = planned
         colour = plannedColour
-    elseif mode == "demo" then
+    end
+    if not brightness then -- demo, or a schedule without the time: what the channels give
+        brightness = 0
         for _, c in ipairs(led.channels) do brightness = math.max(brightness, c) end
     end
     self._colour = colour
-    self:_setLevel(math.floor(brightness + 0.5))
+    self._readLevel = math.floor(brightness + 0.5)
+    if not self._waiting then self:_setLevel(self._readLevel) end
+    -- a switch to manual that broke off half way left the schedule stopped
+    if self._restore and not self._waiting and not self._busyCommand then
+        if mode == "off" then self:auto() else self:_setRestore(false) end
+    end
+end
+
+-- Kept over a reload: the schedule was stopped only to change to manual
+function Lamp:_setRestore(on)
+    if self._restore == on then return end
+    self._restore = on
+    if on then plugin:kvSet("restore:" .. self._id, true) else plugin:kvDelete("restore:" .. self._id) end
 end
 
 function Lamp:_setLevel(v)
@@ -298,7 +316,7 @@ function Lamp:_setLevel(v)
     end
 end
 
--- Runs send(done(err)), then reads the lamp and compares it with took(state). Only the
+-- Runs send(done(err)), then reads the lamp and compares it with took(mode, level, colour). Only the
 -- newest waiting command goes out, so a dragged slider does not queue up.
 -- target { mode, brightness, colour }: shown on the dashboard until the lamp is read again.
 function Lamp:_command(name, target, send, took, cb)
@@ -309,30 +327,40 @@ function Lamp:_command(name, target, send, took, cb)
     self._waiting = { name = name, send = send, took = took, cb = cb }
     if waiting then
         waiting.cb(nil, "replaced by a newer command")
-        return
+    else
+        self:_enqueue(function(done) self:_runCommand(done) end)
     end
-    self:_enqueue(function(done)
-        local cmd = self._waiting
-        self._waiting = nil
-        local function finish(state, err)
-            if not self._waiting then
-                self._target = nil
-                self._refused = err ~= nil
-            end
-            if err then plugin:log("warn", self._name .. ": " .. cmd.name .. ": " .. tostring(err)) end
-            done()
-            cmd.cb(state, err)
+    -- reported at once, so an opposite command right after is not taken for a repeat
+    if self._seeded and self._target == target then self:_setLevel(target.brightness) end
+end
+
+function Lamp:_runCommand(done)
+    local cmd = self._waiting
+    self._waiting = nil
+    self._busyCommand = true
+    local function finish(state, err, refused)
+        self._busyCommand = false
+        if not self._waiting then
+            if err then self._manualAt = nil end
+            self._target = nil
+            self._refused = refused == true
+            if err and self._readLevel then self:_setLevel(self._readLevel) end
         end
-        cmd.send(function(err)
-            if err then self:_fail(err, finish) return end
-            plugin:setTimeout(SETTLE_MS, function()
-                self:_read(function(state, readErr)
-                    if state and not cmd.took(state) then
-                        finish(nil, "the lamp did not take the command (mode " .. tostring(state.mode) .. ")")
-                    else
-                        finish(state, readErr)
-                    end
-                end)
+        if err then plugin:log("warn", self._name .. ": " .. cmd.name .. ": " .. tostring(err)) end
+        -- the schedule stopped half way: look soon, the reading puts it back
+        if err and self._restore then plugin:setTimeout(3000, function() self:refresh() end) end
+        done()
+        cmd.cb(state, err)
+    end
+    cmd.send(function(err)
+        if err then self:_fail(err, finish) return end
+        plugin:setTimeout(SETTLE_MS, function()
+            self:_read(function(state, readErr)
+                if state and not cmd.took(self._mode, self._readLevel, self._colour) then
+                    finish(nil, "the lamp did not take the command (mode " .. tostring(state.mode) .. ")", true)
+                else
+                    finish(state, readErr)
+                end
             end)
         end)
     end)
@@ -343,16 +371,20 @@ function Lamp:auto(cb)
     local brightness, colour = scheduleAt(self._schedule, self._clock)
     local target = { mode = "auto", brightness = math.floor((brightness or 0) + 0.5), colour = colour }
     self:_command("auto", target, function(done)
-        self:_get("params=a", function(_, err) done(err) end)
-    end, function(s) return s.mode == "auto" end, cb)
+        self:_get("params=a", function(_, err)
+            if not err then self:_setRestore(false) end
+            done(err)
+        end)
+    end, function(mode) return mode == "auto" end, cb)
 end
 
 --- Off, until auto() or manual(): the schedule does not run meanwhile.
 function Lamp:off(cb)
     self._manualAt = nil
     self:_command("off", { mode = "off", brightness = 0 }, function(done)
+        self:_setRestore(false)
         self:_get("params=9", function(_, err) done(err) end)
-    end, function(s) return s.mode == "off" end, cb)
+    end, function(mode) return mode == "off" end, cb)
 end
 
 --- Manual colour ("A1".."F10" or 0..59) and brightness 0-100 %; nil keeps the current one.
@@ -377,20 +409,17 @@ function Lamp:manual(colour, brightness, cb)
             self:_get(query, function(_, err) done(err) end)
             return
         end
-        -- the schedule is stopped first; if the colour then fails, it is put back
-        local before = self._mode
+        -- the schedule is stopped first; if the change breaks off, a later reading puts it back
+        if self._mode == "auto" then self:_setRestore(true) end
         self:_get("params=9", function(_, err)
             if err then done(err) return end
             self:_get(query, function(_, err2)
-                if err2 and before == "auto" then
-                    self:_get("params=a", function() done(err2) end)
-                    return
-                end
+                if not err2 then self:_setRestore(false) end
                 done(err2)
             end)
         end)
-    end, function(s)
-        return s.mode == "manual" and s.colour == colourName(index) and s.brightness == brightness
+    end, function(mode, readLevel, readColour)
+        return mode == "manual" and readColour == index and readLevel == brightness
     end, cb)
 end
 
@@ -436,7 +465,8 @@ function Lamp:switchOn()
 end
 
 function Lamp:toggle()
-    if self:isOn() then self:switchOff() else self:switchOn() end
+    local _, brightness = self:_shown()
+    if brightness > 0 then self:switchOff() else self:switchOn() end
 end
 
 function Lamp:onChange(cb)
@@ -499,6 +529,7 @@ function plugin:create(options)
 
     local lamp = {
         _id = id, _ip = options.ip, _name = options.name or id,
+        _restore = plugin:kvGet("restore:" .. id, false) == true,
         _online = false, _seeded = false, _busy = false, _jobs = {}, _cbs = {}
     }
     for name, fn in pairs(Lamp) do lamp[name] = fn end
@@ -527,7 +558,7 @@ local W, H = 400, 548
 local PAL = { x = 24, y = 112, w = 36.8, h = 32 }          -- palette cells
 local TRACK = { x = 62, y = 346, w = 276, h = 14 }         -- brightness
 local DAY = { x = 40, y = 412, w = 340, h = 104 }          -- schedule chart
-local MAX_POINTS = 20 -- of the schedule on the chart
+local MAX_POINTS = 30 -- of the schedule on the chart
 local STEPS = 8       -- colours along one line of the chart
 
 local function lampOf(o)
@@ -671,13 +702,13 @@ plugin:widget("lamp", {
         v.level = brightness
         v.index = colour
         v.colour = brightness > 0 and colour and HEX[colour + 1] or "$dim"
-        v.now = DAY.x + chartX(lamp._clock)
+        if lamp._clock then v.now = DAY.x + chartX(lamp._clock) end
 
         -- lines from midnight through the points to midnight
         local points = lamp._schedule
         local n = math.min(#points, MAX_POINTS)
         if n == 0 then return v end
-        for i = 0, n do
+        for i = 0, #points > n and n - 1 or n do
             local a = points[math.max(i, 1)]
             local b = points[math.min(i + 1, n)]
             local x1 = i == 0 and 0 or chartX(a.time)
@@ -710,6 +741,7 @@ plugin:widget("lamp", {
         step = function(o, by)
             local lamp = lampOf(o)
             local _, brightness = lamp:_shown()
+            if brightness == 0 and by < 0 then return end
             lamp:manual(nil, math.max(1, math.min(100, brightness + by)))
         end,
     },

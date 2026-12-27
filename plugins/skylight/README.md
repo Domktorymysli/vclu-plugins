@@ -22,8 +22,10 @@ lampa:off()
 ```
 
 - **Włączenie** (`switchOn`, „włącz” w Apple Home i Home Assistant) wraca do harmonogramu lampy.
+  Gdy harmonogram ma o tej porze ciemno, lampa zostaje zgaszona; świeci od razu po ustawieniu jasności.
 - **Zmiana jasności** przechodzi w tryb ręczny z kolorem, który lampa ma w tej chwili.
 - **Wyłączenie** zatrzymuje też harmonogram: lampa nie zapali się rano, dopóki nie wywołasz `auto()`.
+- **Tryb ręczny** może sam wrócić do harmonogramu po godzinie, zależnie od ustawienia w SLcontrol.
 - Harmonogram w lampie jest tylko odczytywany. Zmieniasz go w SLcontrol.
 
 Po każdej komendzie wtyczka odczytuje lampę i sprawdza, czy ją przyjęła. Jeśli nie, zapisuje

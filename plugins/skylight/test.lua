@@ -158,10 +158,9 @@ check("the widget draws", nodes ~= nil and #nodes > 60)
 local _, missing = env.drawWidget("lamp", { lamp = "x" })
 check("a widget of an unknown lamp says so", missing and missing:find("no lamp"))
 local v = values()
-local total = 0
-for _ in pairs(v) do total = total + 1 end
+local total
+check("colours are the ones SLcontrol shows, in sRGB", v.colour == "#e8ffd1" and v.c2_1 == "#e1f6ff")
 check("the day is drawn from the lamp's schedule", v.s0 and v.s4 and not v.s5 and v.y2 < v.y1 and v.now > 40)
-check("values stay under vclu's 500 with a full chart", total / 5 * 21 < 450)
 spec.actions.colour({ lamp = "dol" }, 14)
 v = values()
 check("a tapped colour shows at once, brightness kept", v.mode == "manual" and v.index == 14 and v.level == 95)
@@ -184,18 +183,64 @@ T.refuse = "^ctrl=74"
 n = #env.http
 T.fault = nil
 dol:manual("B5", 60, function(_, err) T.fault = err end)
-check("a colour that fails puts the schedule back", small.mode == 1 and sent(n):find("params=a$") and T.fault == "timeout")
+check("a colour that fails is reported", small.mode == 0 and T.fault == "timeout" and env.kv["restore:dol"])
 T.refuse = nil
 dol:refresh()
+env.runTimers()
+check("and the next reading puts the schedule back", small.mode == 1 and dol:getMode() == "auto"
+    and env.kv["restore:dol"] == nil)
+dol:off()
+env.runTimers()
+dol:refresh()
+check("a lamp switched off on purpose stays off", small.mode == 0)
+dol:auto()
+env.runTimers()
 check("and the next command works", dol:isOnline())
 
 small.deaf = true
 T.fault = nil
 dol:off(function(_, err) T.fault = err end)
 env.runTimers()
+dol._refusedSeen = values().status == "refused"
 check("a command the lamp ignores is reported", T.fault and T.fault:find("did not take")
-    and values().status == "refused")
+    and dol._refusedSeen)
 small.deaf = false
+dol:refresh()
+check("the next good reading clears it", values().status == "auto" and dol:getBrightness() == 95)
+
+T.clock = small.clock
+small.clock = "0\t1970\t1\t1\t0\t5\t0"
+dol:refresh()
+check("a lamp without the time still works", dol:isOnline() and dol:getMode() == "auto"
+    and dol:getBrightness() == 95 and not values().known and not values().now)
+small.clock = T.clock
+dol:refresh()
+
+dol:toggle()
+check("off is reported at once", not dol:isOn() and dol:getValue() == 0)
+dol:toggle()
+for _ = 1, 3 do env.runTimers() end
+check("two quick toggles come back on", dol:isOn() and small.mode == 1)
+
+dol:off()
+env.runTimers()
+n = #env.http
+spec.actions.step({ lamp = "dol" }, -5)
+check("minus does not light a lamp that is off", sent(n) == "")
+dol:auto()
+env.runTimers()
+
+T.schedule = small.schedule
+small.schedule = ""
+for h = 0, 34 do
+    small.schedule = small.schedule .. math.floor(h / 2) .. ";" .. (h % 2 * 30) .. ";0;14;50:"
+end
+dol:refresh()
+total = 0
+for _ in pairs(values()) do total = total + 1 end
+check("a very long schedule stays under vclu's 500 values", total < 480 and values().s29 and not values().s30)
+small.schedule = T.schedule
+dol:refresh()
 
 small.down = true
 _, got = env.tick("skylight_dol")
@@ -206,6 +251,14 @@ small.down = false
 small.led = "1\t2026\t12\t27\t14\t08\t20"
 _, got = env.tick("skylight_dol")
 check("a repeated answer is not taken for a reading", got.err and got.err:find("unexpected answer"))
+
+big.mode = 0
+env.kv["restore:znowu"] = true
+local again = plugin:create({ id = "znowu", ip = "192.168.1.61" })
+env.tick("skylight_znowu")
+env.runTimers()
+check("a change cut by a restart: the schedule is put back after it", big.mode == 1
+    and again:getMode() == "auto" and env.kv["restore:znowu"] == nil)
 
 plugin._cleanup()
 check("cleanup stops the pollers", not env.pollers.skylight_dol.started and #plugin:getLamps() == 0)
