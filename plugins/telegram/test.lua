@@ -373,15 +373,12 @@ local function start(env, config)
 end
 local function count(t) local n = 0 for _ in pairs(t) do n = n + 1 end return n end
 
--- channels from the config: a list of { name, chat, label }
+-- channels from the config: "name=chat" as text, the way the panel keeps it
 local env7 = notifyEnv()
-local tg7 = start(env7, { botToken = TOKEN, chatId = "1", enablePolling = false, channels = {
-    { name = "rodzina", chat = "-100123456", label = "Telegram: rodzina" },
-    { name = "jan", chat = 42 },
-    { name = "kanal", chat = "@moj_kanal" },
-} })
+local tg7 = start(env7, { botToken = TOKEN, chatId = "1", enablePolling = false,
+    channels = "rodzina=-100123456, jan=42, kanal=@moj_kanal" })
 local rodzina = env7.channels.rodzina
-check("channels from the list, nothing else", count(env7.channels) == 3 and rodzina and rodzina.label == "Telegram: rodzina")
+check("channels from the text, nothing else", count(env7.channels) == 3 and rodzina and rodzina.label == "Telegram: rodzina")
 check("a label left out is Telegram: <name>", env7.channels.jan.label == "Telegram: jan")
 check("only label and send are handed to vclu", (function()
     for k in pairs(rodzina) do if k ~= "label" and k ~= "send" then return false end end
@@ -393,7 +390,7 @@ local sent = env7.http[#env7.http].form
 check("delivered: true, to the channel's chat", ok == true and why == nil and sent.chat_id == "-100123456")
 check("title bold, text escaped, no link without linkBase", sent.text == "<b>Brama &lt;otwarta&gt;</b>\nA &amp; B" and sent.parse_mode == "HTML")
 env7.channels.jan.send({ id = "n3", title = "x" })
-check("a chat id given as a number is sent in full", env7.http[#env7.http].form.chat_id == "42")
+check("a chat id is sent as written", env7.http[#env7.http].form.chat_id == "42")
 env7.channels.kanal.send({ id = "n4", title = "x" })
 check("an @channel", env7.http[#env7.http].form.chat_id == "@moj_kanal")
 
@@ -450,19 +447,17 @@ check("a second failure is the last", env8.pendingTimers() == 0 and env8.log[#en
 
 -- what is skipped from the config, and the old chatId
 local env9 = notifyEnv()
-start(env9, { botToken = TOKEN, chatId = "1", enablePolling = false, channels = {
-    { name = "Rodzina", chat = "1" }, { name = "a:b", chat = "1" }, { name = "push", chat = "1" },
-    { name = "bez_chatu" }, { name = "zly_chat", chat = "abc" },
-    { name = "dlugi", chat = "1", label = ("x"):rep(41) },
-    { name = "c1", chat = "1" }, { name = "c1", chat = "2" }, { name = "c2", chat = "2" }, { name = "c3", chat = "3" },
-    { name = "c4", chat = "4" }, { name = "c5", chat = "5" },
-} })
+start(env9, { botToken = TOKEN, chatId = "1", enablePolling = false,
+    channels = "Rodzina=1, a:b=1, push=1, bez_chatu, zly_chat=abc, c1=1, c1=2, c2=2, c3=3, c4=4, c5=5" })
 check("bad entries and a fifth channel are skipped with a warning", count(env9.channels) == 4
     and env9.channels.c4 and not env9.channels.c5 and not env9.channels.default)
 local warned = table.concat(env9.log, "\n")
 check("... each one named in the log", warned:find("channels[1] skipped: a name is", 1, true) and warned:find("channels[4] skipped: chat is", 1, true)
-    and warned:find("channels[6] skipped: label is", 1, true) and warned:find("channels[8] skipped: the name c1 twice", 1, true)
-    and warned:find("channels[12] skipped: at most 4 channels", 1, true))
+    and warned:find("channels[7] skipped: the name c1 twice", 1, true)
+    and warned:find("channels[11] skipped: at most 4 channels", 1, true))
+local env11 = notifyEnv()
+start(env11, { botToken = TOKEN, enablePolling = false, channels = ("n"):rep(32) .. "=1" })
+check("a long name is its own label", env11.channels[("n"):rep(32)] and env11.channels[("n"):rep(32)].label == ("n"):rep(32))
 
 local env10 = notifyEnv()
 local tg10 = start(env10, { botToken = TOKEN, chatId = "111", enablePolling = false })

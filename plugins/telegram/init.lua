@@ -253,13 +253,14 @@ local function channelsFrom(config)
             end
         end
         list = items
-    elseif type(list) ~= "table" then
-        list = {}
+    else
+        list = {} -- the panel keeps settings as text: "rodzina=-100123456, jan=42"
     end
     for i, e in ipairs(list) do
         local name = type(e) == "table" and e.name
         local chat = type(e) == "table" and chatOf(e.chat or e.chatId)
-        local label = type(e) == "table" and e.label or ("Telegram: " .. tostring(name))
+        local label = "Telegram: " .. tostring(name)
+        if #label > 40 then label = tostring(name) end
         local why
         if type(name) ~= "string" or #name > 32 or not name:match("^[a-z][a-z0-9_]*$") or name == "push" then
             why = "a name is lower-case letters, digits and _ (at most 32)"
