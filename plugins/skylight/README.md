@@ -3,8 +3,8 @@
 Lampy akwariowe Skylight Hyperbar sterowane lokalnie, przez to samo HTTP, z którego korzysta
 aplikacja SLcontrol. Bez chmury i bez logowania.
 
-Odczyt sprawdzony na H-BAR FXS (firmware 1.8.2) i H-BAR FXL (1.7.5). Sterowanie jest napisane według
-opisu protokołu z projektów wymienionych niżej. Inne lampy Skylight nie były sprawdzane.
+Odczyt sprawdzony na H-BAR FXS (firmware 1.8.2) i H-BAR FXL (1.7.5), sterowanie na H-BAR FXS.
+Inne lampy Skylight nie były sprawdzane.
 
 ## Użycie
 
