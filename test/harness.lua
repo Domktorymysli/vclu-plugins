@@ -481,6 +481,18 @@ function M.install(opts)
             end
             return widget("list", id, { label = label, getItems = getItems, opts = o })
         end
+        -- the plugin's own widget type (vclu 1.17, #481): only its types, no object option, no opts.actions
+        function b:widget(name, id, label, options, o)
+            local short = type(name) == "string" and (name:match("%.([%w_]+)$") or name)
+            local spec = short and env.widgets[short]
+            if not spec then error('widget("' .. tostring(name) .. '"): not a type of this plugin', 2) end
+            if o and o.actions ~= nil then error('widget("' .. id .. '"): no opts.actions on a plugin\'s dashboard', 2) end
+            for k, v in pairs(options or {}) do
+                local t = type(v)
+                if t == "table" and v.getValue then error('widget("' .. id .. '"): option ' .. k .. ' is an object', 2) end
+            end
+            return widget("widget", id, { label = label, widget = short, spec = spec, options = options or {}, opts = o })
+        end
         function b:build() d.built = true return d end
         return b
     end

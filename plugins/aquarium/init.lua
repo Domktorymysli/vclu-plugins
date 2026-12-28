@@ -31,7 +31,7 @@
 
 local plugin = Plugin:new("aquarium", {
     name = "Akwarium",
-    version = "1.1.0",
+    version = "1.2.0",
     description = "An aquarium widget for dashboards, tied to the house"
 })
 -- plugin:widget came with vclu 1.15
@@ -730,5 +730,63 @@ plugin:widget("tank", {
 
     actions = { toggle_controls = unmapped("toggle_controls") },
 })
+
+--------------------------------------------------------------------------------
+-- The plugin's own dashboard (vclu 1.17): a planted tank under a lamp of its own that follows the
+-- day, there right after install. It touches nothing in the house; a real lamp goes on your dashboard.
+
+-- the lamp's day: { from minute, to minute, level from, level to, colour, what it is }
+local DAY = {
+    { 0, 420, 0, 0, "#6d8cff", "noc" },
+    { 420, 540, 0, 1, "#ffb36b", "świt" },
+    { 540, 1140, 1, 1, "#f4f8ff", "dzień" },
+    { 1140, 1260, 1, 0.25, "#ff9a52", "zmierzch" },
+    { 1260, 1320, 0.25, 0, "#6d8cff", "księżyc" },
+    { 1320, 1440, 0, 0, "#6d8cff", "noc" },
+}
+local FAST_MIN = 2 -- a whole day in 2 minutes while sped up
+
+local fast = { since = nil } -- os.time() when the day was sped up, nil at the real time
+
+-- the minute of the lamp's day: the clock's, or the sped-up day's
+local function minuteOfDay()
+    if fast.since then
+        return math.floor(((os.time() - fast.since) / (FAST_MIN * 60) * 1440 + 420) % 1440)
+    end
+    local t = os.date("*t")
+    return t.hour * 60 + t.min
+end
+
+local function phase()
+    local m = minuteOfDay()
+    for _, p in ipairs(DAY) do
+        if m >= p[1] and m < p[2] then
+            local k = (m - p[1]) / (p[2] - p[1])
+            return p[3] + (p[4] - p[3]) * k, p[5], p[6], m
+        end
+    end
+    return 0, "#6d8cff", "noc", m
+end
+
+if plugin:has("dashboard:widget") then
+    plugin:dashboard("zbiornik"):name("Akwarium (pokaz)"):icon("water"):poll(2)
+        :section("Akwarium", "water")
+            :widget("tank", "zbiornik", "Akwarium", {
+                light = function() return (phase()) end,
+                light_color = function() local _, c = phase() return c end,
+                light_name = "Lampa",
+                status = function()
+                    local _, _, what, m = phase()
+                    return string.format("%s, %02d:%02d%s", what, math.floor(m / 60), m % 60, fast.since and " (szybko)" or "")
+                end,
+                co2 = true,
+                fish = { { kind = "neon", count = 11, size = 1.3 }, { kind = "neon", size = 1.4 } },
+            })
+            :button("szybko", "Doba w 2 minuty", "fast-forward", function()
+                fast.since = not fast.since and os.time() or nil
+                return fast.since and "Doba w 2 minuty" or "Zegar domu"
+            end)
+        :build()
+end
 
 return plugin

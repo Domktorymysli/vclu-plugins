@@ -7,7 +7,7 @@ local here = arg[0]:match("^(.*)[/\\][^/\\]+$") or "."
 local harness = dofile(here .. "/../../test/harness.lua")
 local check = harness.check
 
-local env = harness.install()
+local env = harness.install({ dashboards = { zbiornik = "Akwarium (pokaz)" } })
 dofile(here .. "/init.lua")
 local spec = env.widgets.aquarium
 
@@ -203,5 +203,21 @@ v = tank.values({ wall = "$accent" })
 check("no light: lit, nothing to show; a token stays", v.level == 100 and v.known == false and v.wall == "$accent")
 check("a relay and 'on' are full", tank.values({ wall = "#fff", light = 1 }).level == 100 and tank.values({ wall = "#fff", light = "on" }).level == 100)
 check("a colour that is none is white", tank.values({ wall = "#fff", light = 1, light_color = "pink" }).glow == "#ffffff")
+
+--------------------------------------------------------------------------------
+-- The plugin's own dashboard: the tank under a lamp that follows the day, nothing of the house
+local d = env.dashboards.aquarium_zbiornik
+check("own dashboard built", d ~= nil and d.built)
+local w = d and d.widgets.zbiornik
+check("the tank on it, by its short name", w ~= nil and w.type == "widget" and w.widget == "tank")
+check("no object and no actions on it", w and w.opts.actions == nil and type(w.options.light) == "function")
+local lvl, color, status = w.options.light(), w.options.light_color(), w.options.status()
+check("the lamp's level is 0..1", type(lvl) == "number" and lvl >= 0 and lvl <= 1)
+check("the lamp's colour is #rrggbb", type(color) == "string" and color:match("^#%x%x%x%x%x%x$") ~= nil)
+check("the status names the time", type(status) == "string" and status:match("%d%d:%d%d") ~= nil)
+check("the tank draws with these values", tank.values({ wall = "#8e88a8", light = lvl, light_color = color }).level ~= nil)
+local fastBtn = d.widgets.szybko
+check("speeding up the day says so", fastBtn.onTap() == "Doba w 2 minuty" and w.options.status():find("szybko") ~= nil)
+check("tapping again goes back to the clock", fastBtn.onTap() == "Zegar domu" and w.options.status():find("szybko") == nil)
 
 os.exit(harness.report())
