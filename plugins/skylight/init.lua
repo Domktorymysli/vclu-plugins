@@ -16,8 +16,8 @@
     The schedule stored in the lamp is only read, never written.
 
     Protocol and colour table after (both MIT):
-      https://github.com/b3cksy/skylight-local            (c) 2026 b3cksy
-      https://github.com/witold-gren/home-assistant-skylight-lamp (c) 2026 Witold Greń
+      github.com/b3cksy/skylight-local            (c) 2026 b3cksy
+      github.com/witold-gren/home-assistant-skylight-lamp (c) 2026 Witold Greń
 ]]
 
 local plugin = Plugin:new("skylight", {
