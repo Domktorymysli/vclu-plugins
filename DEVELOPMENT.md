@@ -1403,7 +1403,8 @@ installs only files that match, all of them. The official repository always give
 
 ### Screenshots in the store
 
-A picture shows what a plugin does. Up to 2 go into the plugin's entry in
+A picture shows what a plugin does: vclu shows it under the Preview button of the plugin's card and
+in its README, before the first `##`, so do not add it to the README yourself. Up to 2 go into the plugin's entry in
 `plugins.json` (not into `plugin.json`):
 
 ```json
