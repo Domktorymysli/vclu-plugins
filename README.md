@@ -24,6 +24,7 @@ handle any number of them.
 | [modbus-gateway](plugins/modbus-gateway/) | Modbus RTU devices behind RS485-Ethernet gateways (Waveshare, USR, Elfin) | factory |
 | [influx-metrics](plugins/influx-metrics/) | Sends metrics to InfluxDB, Telegraf or VictoriaMetrics | factory |
 | [musiccast](plugins/musiccast/) | Yamaha MusicCast receivers and speakers through their local API | factory |
+| [skylight](plugins/skylight/) | Skylight Hyperbar aquarium lamps through their local API: schedule, colour, brightness | factory |
 | [pse-rce](plugins/pse-rce/) | Polish market energy price (RCE) from PSE: today and tomorrow, what PV surplus is worth under net-billing | factory |
 | [aquarium](plugins/aquarium/) | An aquarium widget for dashboards: fish, light, aeration and heater tied to the house | widget |
 | [devices](plugins/devices/) | Dashboard widgets for home devices: heat recovery unit, heat pump, air conditioner, roller blind, solar, EV charger, energy meter, alarm zones, gate, media player, analog clock | widget |
