@@ -5,7 +5,7 @@
   "description": "Oficjalne pluginy dla Virtual CLU",
   "author": "Domktorymysli",
   "url": "https://github.com/Domktorymysli/vclu-plugins",
-  "updated": "2026-12-24T14:54:54Z",
+  "updated": "2026-12-30T15:48:46Z",
   "plugins": [
     {
       "id": "weather",
@@ -507,6 +507,11 @@
       ],
       "requires": {
         "vclu": ">=1.15.0"
+      },
+      "tag": "skylight-v0.1.0",
+      "sha256": {
+        "plugin.json": "9497c293ae59a22c64a427a7fc0a614bb3cc49f5e134501627d9b8ef0b9f63a1",
+        "init.lua": "19fadcf0ca44a6a16345263d6c99f3a375eb87644621389d8aee5f6ae95df0a8"
       }
     }
   ]
