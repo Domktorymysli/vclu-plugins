@@ -29,10 +29,35 @@ Powiadomienia przez Telegram Bot API.
   "config": {
     "botToken": "123456789:ABCdefGHIjklMNOpqrsTUVwxyz",
     "chatId": "123456789",
-    "defaultParseMode": "HTML"
+    "defaultParseMode": "HTML",
+    "channels": "rodzina=-100123456, jan=42"
   }
 }
 ```
+
+## Powiadomienia vclu (od vclu 1.17)
+
+Plugin daje kanały dla powiadomień vclu (`Notify.send`, `Cloud.notify`, `:maxOn`, przypomnienia
+kalendarza, powiadomienia innych pluginów). Każdy kanał to jeden czat; kanał ma id
+`<id pluginu>:<nazwa>`, np. `@vclu/telegram:rodzina`. Na stronie **Powiadomienia** w panelu
+wybierasz, co idzie do którego kanału. Moduły nie muszą wołać `tg:send`.
+
+Kanały wpisujesz w ustawieniu `channels` (do 4), jako `nazwa=chat id` po przecinku:
+
+```
+rodzina=-100123456, jan=42
+```
+
+- Nazwa: małe litery, cyfry i `_` (do 32 znaków). Chat: id czatu (grupy mają ujemne) albo `@kanal`.
+  Etykieta na stronie Powiadomienia to `Telegram: <nazwa>`. Błędny wpis plugin pomija i pisze o tym w logu.
+- Bez `channels` plugin daje jeden kanał `<id pluginu>:default` („Telegram”) na `chatId`.
+- Tytuł idzie pogrubiony, treść pod nim (HTML, znaki `<`, `>` i `&` są escapowane).
+- Z `linkBase` (np. `http://192.168.1.10:8080`) powiadomienie z dashboardem ma link „Otwórz”.
+  Bez dashboardu albo bez `linkBase` link się nie pojawia.
+- Zanim bot się połączy, kanał odpowiada vclu „nie wysłano” i vclu ponawia raz.
+  Odpowiedź Telegrama przychodzi później: błąd sieci plugin ponawia sam raz po 10 s, a odmowę
+  (np. zły chat id, zablokowany bot) zapisuje w logu z id powiadomienia.
+- Przyciski z aplikacji vclu działają tylko w aplikacji.
 
 ## API
 

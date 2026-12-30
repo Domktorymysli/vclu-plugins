@@ -68,10 +68,10 @@ def check_perm(name, v, errors):
     where = f"permissions.{name}"
     fields = {"internet": {"hosts", "why"}, "lan": {"ports", "why"}, "udp": {"ports", "broadcast", "why"},
               "tcp": {"ports", "why"}, "mqtt": {"subscribe", "publish", "why"}}.get(name, {"why"})
-    if v is True and name in ("modbus", "lan", "mqtt"):
+    if v is True and name in ("modbus", "lan", "mqtt", "notify", "notifyChannel"):
         v = {}
     if not isinstance(v, dict):
-        errors.append(f"{where}: an object" + (" ({} or true)" if name == "modbus" else ""))
+        errors.append(f"{where}: an object" + (" ({} or true)" if name in ("modbus", "notify", "notifyChannel") else ""))
         return
     for k in v:
         if k not in fields:
@@ -182,7 +182,8 @@ def main(path):
         errors.append('"permissions": an object, {} for none')
         perms = {}
     for name, v in perms.items():
-        if name not in ("internet", "lan", "udp", "tcp", "mqtt", "modbus", "clu", "tftp", "serial"):
+        # notify and notifyChannel: vclu 1.17 and later (vclu #363)
+        if name not in ("internet", "lan", "udp", "tcp", "mqtt", "modbus", "notify", "notifyChannel", "clu", "tftp", "serial"):
             errors.append(f"permissions.{name}: unknown to vclu")
         elif v not in (False, None):
             check_perm(name, v, errors)

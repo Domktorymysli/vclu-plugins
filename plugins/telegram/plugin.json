@@ -1,7 +1,7 @@
 {
   "id": "telegram",
   "name": "Telegram Notifications",
-  "version": "1.4.1",
+  "version": "1.5.0",
   "description": "Wysyłanie i odbieranie wiadomości przez Telegram Bot API",
   "api": 2,
   "permissions": {
@@ -12,6 +12,12 @@
       "why": {
         "pl": "api.telegram.org albo proxy, które podasz w proxyUrl",
         "en": "api.telegram.org, or the proxy you give in proxyUrl"
+      }
+    },
+    "notifyChannel": {
+      "why": {
+        "pl": "wysyła na czaty z ustawień pluginu powiadomienia, które skierujesz do nich na stronie Powiadomienia",
+        "en": "sends the notifications you route to it on the Notifications page to the chats in the plugin's settings"
       }
     }
   },
@@ -24,7 +30,7 @@
     }
   ],
   "requires": {
-    "vclu": ">=1.13.0"
+    "vclu": ">=1.17.0"
   },
   "config": {
     "botToken": {
@@ -45,12 +51,22 @@
     "chatId": {
       "type": "string",
       "required": false,
-      "description": "Domyślny ID chatu do wysyłania wiadomości"
+      "description": "Domyślny ID chatu do wysyłania wiadomości; bez channels także kanał powiadomień „Telegram”"
+    },
+    "channels": {
+      "type": "string",
+      "required": false,
+      "description": "Kanały powiadomień vclu, do 4: nazwa=chat id, np. rodzina=-100123456, jan=42"
     },
     "defaultParseMode": {
       "type": "string",
       "default": "HTML",
       "description": "Domyślny format wiadomości (HTML, Markdown, MarkdownV2)"
+    },
+    "linkBase": {
+      "type": "string",
+      "required": false,
+      "description": "Adres panelu vclu do linku w powiadomieniach (np. http://192.168.1.10:8080); bez niego powiadomienie idzie bez linku"
     },
     "enablePolling": {
       "type": "boolean",

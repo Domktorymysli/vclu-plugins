@@ -346,4 +346,145 @@ tg6._init(tg6.config)
 tg6:send("*x*")
 check("defaultParseMode from config", env6.http[#env6.http].form.parse_mode == "MarkdownV2")
 
+--------------------------------------------------------------------------------
+-- Notification channels (vclu's Notify)
+--------------------------------------------------------------------------------
+
+-- Telegram answers by chat: -1009 does not exist, 77 fails on the network once, 88 always
+local netFails = {}
+local function notifyEnv()
+    netFails = { ["77"] = 1, ["88"] = 99 }
+    return harness.install({ http = function(req)
+        if req.url:find("/getMe$") then return { status = 200, json = { ok = true, result = { username = "b" } } } end
+        local chat = req.form and req.form.chat_id
+        if chat == "-1009" then return { status = 400, json = { ok = false, error_code = 400, description = "Bad Request: chat not found" } } end
+        if netFails[chat] and netFails[chat] > 0 then
+            netFails[chat] = netFails[chat] - 1
+            return { err = "dial tcp: i/o timeout" }
+        end
+        return { status = 200, json = { ok = true, result = { message_id = 1 } } }
+    end })
+end
+local function start(env, config)
+    local tg = dofile(here .. "/init.lua")
+    tg.config = config
+    tg._init(config)
+    return tg
+end
+local function count(t) local n = 0 for _ in pairs(t) do n = n + 1 end return n end
+
+-- channels from the config: "name=chat" as text, the way the panel keeps it
+local env7 = notifyEnv()
+local tg7 = start(env7, { botToken = TOKEN, chatId = "1", enablePolling = false,
+    channels = "rodzina=-100123456, jan=42, kanal=@moj_kanal" })
+local rodzina = env7.channels.rodzina
+check("channels from the text, nothing else", count(env7.channels) == 3 and rodzina and rodzina.label == "Telegram: rodzina")
+check("a label left out is Telegram: <name>", env7.channels.jan.label == "Telegram: jan")
+check("only label and send are handed to vclu", (function()
+    for k in pairs(rodzina) do if k ~= "label" and k ~= "send" then return false end end
+    return true
+end)())
+
+local ok, why = rodzina.send({ id = "n2", title = "Brama <otwarta>", body = "A & B", priority = "high", link = "/d/brama" })
+local sent = env7.http[#env7.http].form
+check("delivered: true, to the channel's chat", ok == true and why == nil and sent.chat_id == "-100123456")
+check("title bold, text escaped, no link without linkBase", sent.text == "<b>Brama &lt;otwarta&gt;</b>\nA &amp; B" and sent.parse_mode == "HTML")
+env7.channels.jan.send({ id = "n3", title = "x" })
+check("a chat id is sent as written", env7.http[#env7.http].form.chat_id == "42")
+env7.channels.kanal.send({ id = "n4", title = "x" })
+check("an @channel", env7.http[#env7.http].form.chat_id == "@moj_kanal")
+
+tg7.config.linkBase = "http://192.168.1.10:8080/"
+rodzina.send({ id = "n5", title = "Brama", link = "/d/brama" })
+check("a link with linkBase", env7.http[#env7.http].form.text == '<b>Brama</b>\n<a href="http://192.168.1.10:8080/d/brama">Otwórz</a>')
+rodzina.send({ id = "n6", title = "Brama" })
+check("no link without msg.link", env7.http[#env7.http].form.text == "<b>Brama</b>")
+rodzina.send({ id = "n7", title = "Brama", link = '/d/a"onclick="x' })
+check("a link that is not a plain path is left out", env7.http[#env7.http].form.text == "<b>Brama</b>")
+tg7.config.linkBase = 'javascript:alert(1)"'
+rodzina.send({ id = "n8", title = "Brama", link = "/d/brama" })
+check("a linkBase that is not http(s) is left out", env7.http[#env7.http].form.text == "<b>Brama</b>")
+tg7.config.linkBase = "https://dom.example/?a=1&b=2"
+rodzina.send({ id = "n9", title = "Brama", link = "/d/brama" })
+check("the link is escaped for the attribute", env7.http[#env7.http].form.text == '<b>Brama</b>\n<a href="https://dom.example/?a=1&amp;b=2/d/brama">Otwórz</a>')
+check("sends are not muted", env7.http[#env7.http].form.disable_notification == nil)
+
+-- failures: before the bot is up, refusals, the network
+local env8 = notifyEnv()
+local tg8 = dofile(here .. "/init.lua")
+local cfg8 = { botToken = TOKEN, enablePolling = false, channels = "rodzina=-100123456, zly=-1009; siec=77\n psuje=88" }
+-- getMe answers later, as on vclu: the channels are there before the bot
+local pendingGetMe
+local realRequest = Plugin.httpRequest
+function Plugin:httpRequest(req, cb)
+    if req.url:find("/getMe$") and not pendingGetMe then pendingGetMe = function() realRequest(self, req, cb) end return true end
+    return realRequest(self, req, cb)
+end
+tg8.config = cfg8
+tg8._init(cfg8)
+check("channels from the text form", count(env8.channels) == 4 and env8.channels.siec.label == "Telegram: siec")
+ok, why = env8.channels.rodzina.send({ id = "n10", title = "Pralka" })
+check("bot not connected yet: false and why, nothing sent", ok == false and why == "bot not connected" and #env8.http == 0)
+pendingGetMe()
+Plugin.httpRequest = realRequest
+ok = env8.channels.rodzina.send({ id = "n11", title = "Pralka" })
+check("connected: true", ok == true)
+
+local logs = #env8.log
+ok = env8.channels.zly.send({ id = "n12", title = "x" })
+check("a refusal from Telegram is logged with the id and not tried again",
+    env8.log[#env8.log]:find("notification n12 not delivered: Bad Request: chat not found", 1, true) ~= nil and env8.pendingTimers() == 0)
+check("a reason has no token", not table.concat(env8.log, "\n", logs + 1):find(TOKEN, 1, true))
+
+env8.channels.siec.send({ id = "n13", title = "x" })
+check("a network failure is tried again once in 10 s", env8.pendingTimers() == 1 and env8.log[#env8.log]:find("n13: dial tcp: i/o timeout; trying again in 10 s", 1, true) ~= nil)
+local before = #env8.http
+env8.runTimers()
+check("... and the retry delivers", #env8.http == before + 1 and env8.http[#env8.http].form.chat_id == "77" and env8.pendingTimers() == 0)
+env8.channels.psuje.send({ id = "n14", title = "x" })
+env8.runTimers()
+check("a second failure is the last", env8.pendingTimers() == 0 and env8.log[#env8.log]:find("notification n14 not delivered: dial tcp", 1, true) ~= nil)
+
+-- what is skipped from the config, and the old chatId
+local env9 = notifyEnv()
+start(env9, { botToken = TOKEN, chatId = "1", enablePolling = false,
+    channels = "Rodzina=1, a:b=1, push=1, bez_chatu, zly_chat=abc, c1=1, c1=2, c2=2, c3=3, c4=4, c5=5" })
+check("bad entries and a fifth channel are skipped with a warning", count(env9.channels) == 4
+    and env9.channels.c4 and not env9.channels.c5 and not env9.channels.default)
+local warned = table.concat(env9.log, "\n")
+check("... each one named in the log", warned:find("channels[1] skipped: a name is", 1, true) and warned:find("channels[4] skipped: chat is", 1, true)
+    and warned:find("channels[7] skipped: the name c1 twice", 1, true)
+    and warned:find("channels[11] skipped: at most 4 channels", 1, true))
+local env11 = notifyEnv()
+start(env11, { botToken = TOKEN, enablePolling = false, channels = ("n"):rep(32) .. "=1" })
+check("a long name is its own label", env11.channels[("n"):rep(32)] and env11.channels[("n"):rep(32)].label == ("n"):rep(32))
+
+local env10 = notifyEnv()
+local tg10 = start(env10, { botToken = TOKEN, chatId = "111", enablePolling = false })
+check("no channels in the config: chatId is one channel, default", count(env10.channels) == 1 and env10.channels.default.label == "Telegram")
+env10.channels.default.send({ id = "n15", title = "x" })
+check("... to chatId", env10.http[#env10.http].form.chat_id == "111")
+tg10:setChatId("222")
+env10.channels.default.send({ id = "n16", title = "x" })
+check("... and setChatId moves it", env10.http[#env10.http].form.chat_id == "222")
+
+local env11 = notifyEnv()
+local tg11 = start(env11, { botToken = TOKEN, enablePolling = false })
+check("no chatId and no channels: no channel", count(env11.channels) == 0)
+
+local env12 = notifyEnv()
+local tg12 = start(env12, { botToken = "", channels = "rodzina=1" })
+ok, why = env12.channels.rodzina.send({ id = "n17", title = "x" })
+check("no token: the channel is there and answers false", ok == false and why == "bot not connected")
+
+-- init again with another config: channels kept, chats moved, a removed one answers false
+local env13 = notifyEnv()
+local tg13 = start(env13, { botToken = TOKEN, enablePolling = false, channels = "rodzina=1, jan=2" })
+tg13.config = { botToken = TOKEN, enablePolling = false, channels = "rodzina=3" }
+tg13._init(tg13.config)
+env13.channels.rodzina.send({ id = "n18", title = "x" })
+check("init again: the chat follows the config", env13.http[#env13.http].form.chat_id == "3")
+ok, why = env13.channels.jan.send({ id = "n19", title = "x" })
+check("... a channel removed from it answers false", ok == false and why:find("no chat id for jan", 1, true) ~= nil)
+
 os.exit(harness.report())

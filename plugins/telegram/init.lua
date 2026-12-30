@@ -8,7 +8,7 @@
 
 local telegram = Plugin:new("telegram", {
     name = "Telegram Notifications",
-    version = "1.4.1",
+    version = "1.5.0",
     description = "Telegram Bot - send and receive messages"
 })
 
@@ -172,10 +172,143 @@ local function processUpdate(update)
 end
 
 --------------------------------------------------------------------------------
+-- NOTIFICATION CHANNELS (vclu's Notify: "<plugin id>:<name>", the chat from this config)
+--------------------------------------------------------------------------------
+
+local MAX_CHANNELS = 4
+local NOTIFY_RETRY_MS = 10000
+
+-- name -> chat id; "default" follows config.chatId (setChatId too)
+local channelChats = {}
+local registered = {}
+
+local function escapeAttr(s)
+    return (escapeHtml(s):gsub('"', "&quot;"))
+end
+
+-- A chat id as Telegram takes it: digits (a group's are negative) or @channel; a JSON number
+-- is written out in full (tostring would give -1.0012345e+12)
+local function chatOf(v)
+    if type(v) == "number" and v == math.floor(v) then v = string.format("%.0f", v) end
+    if type(v) ~= "string" then return nil end
+    v = v:match("^%s*(.-)%s*$")
+    if v:match("^-?%d+$") or v:match("^@[%a_][%w_]*$") then return v end
+    return nil
+end
+
+-- The notification as HTML: title in bold, body, and a link when it has one and linkBase is set
+local function notificationText(msg)
+    local text = "<b>" .. escapeHtml(msg.title or "") .. "</b>"
+    if type(msg.body) == "string" and msg.body ~= "" then
+        text = text .. "\n" .. escapeHtml(msg.body)
+    end
+    local base, link = telegram.config.linkBase, msg.link
+    if type(link) == "string" and link:match("^/[^%s\"'<>]*$")
+        and type(base) == "string" and base:match("^https?://[^%s\"'<>]+$") then
+        text = text .. '\n<a href="' .. escapeAttr((base:gsub("/+$", "")) .. link) .. '">Otwórz</a>'
+    end
+    return text
+end
+
+-- Telegram refusing the message itself (wrong chat, bot blocked, bad token) is not tried again
+local function permanent(err)
+    return err:match("^Bad Request") or err:match("^Forbidden") or err:match("^Unauthorized") or err:match("^Not Found")
+end
+
+-- The HTTP answer comes after send returned: a failure is logged, a transient one tried once more
+local function deliver(text, chat, id, try)
+    telegram:send(text, { chatId = chat, parseMode = "HTML" }, function(_, err)
+        if not err then return end
+        err = tostring(err)
+        if try == 1 and not permanent(err) then
+            telegram:log("warn", "notification " .. tostring(id) .. ": " .. err .. "; trying again in 10 s")
+            telegram:setTimeout(NOTIFY_RETRY_MS, function() deliver(text, chat, id, 2) end)
+        else
+            telegram:log("warn", "notification " .. tostring(id) .. " not delivered: " .. err)
+        end
+    end)
+end
+
+local function channelSend(name)
+    return function(msg)
+        local chat = name == "default" and chatOf(telegram.config.chatId) or channelChats[name]
+        if not chat then return false, "no chat id for " .. name .. " in the plugin's config" end
+        if not state.ready then return false, "bot not connected" end
+        if type(msg) ~= "table" then return false, "no notification" end
+        deliver(notificationText(msg), chat, msg.id, 1)
+        return true
+    end
+end
+
+-- config.channels: a list of { name, chat, label }, or the text "rodzina=-100123, jan=42";
+-- without it, chatId gives one channel "default"
+local function channelsFrom(config)
+    local list, out, seen = config.channels, {}, {}
+    if type(list) == "string" then
+        local items = {}
+        for item in list:gmatch("[^,;\n]+") do
+            if item:match("%S") then
+                local name, chat = item:match("^%s*([^=]-)%s*=%s*(.-)%s*$")
+                items[#items + 1] = { name = name or item:match("^%s*(.-)%s*$"), chat = chat }
+            end
+        end
+        list = items
+    else
+        list = {} -- the panel keeps settings as text: "rodzina=-100123456, jan=42"
+    end
+    for i, e in ipairs(list) do
+        local name = type(e) == "table" and e.name
+        local chat = type(e) == "table" and chatOf(e.chat or e.chatId)
+        local label = "Telegram: " .. tostring(name)
+        if #label > 40 then label = tostring(name) end
+        local why
+        if type(name) ~= "string" or #name > 32 or not name:match("^[a-z][a-z0-9_]*$") or name == "push" then
+            why = "a name is lower-case letters, digits and _ (at most 32)"
+        elseif seen[name] then
+            why = "the name " .. name .. " twice"
+        elseif not chat then
+            why = "chat is a chat id (digits) or @channel"
+        elseif type(label) ~= "string" or label:match("^%s*$") or #label > 40 or label:find("%c") then
+            why = "label is text of 1 to 40 bytes"
+        elseif #out >= MAX_CHANNELS then
+            why = "at most " .. MAX_CHANNELS .. " channels"
+        end
+        if why then
+            telegram:log("warn", "channels[" .. i .. "] skipped: " .. why)
+        else
+            seen[name] = true
+            out[#out + 1] = { name = name, chat = chat, label = label }
+        end
+    end
+    if #list == 0 and chatOf(config.chatId) then
+        out[1] = { name = "default", label = "Telegram" }
+    end
+    return out
+end
+
+local function offerChannels(config)
+    channelChats = {}
+    for _, c in ipairs(channelsFrom(config)) do
+        channelChats[c.name] = c.chat
+        if not registered[c.name] then
+            local ok, err = pcall(telegram.notifyChannel, telegram, c.name, { label = c.label, send = channelSend(c.name) })
+            if ok then
+                registered[c.name] = true
+            else
+                telegram:log("warn", "channel " .. c.name .. " not offered: " .. tostring(err))
+            end
+        end
+    end
+end
+
+--------------------------------------------------------------------------------
 -- INITIALIZATION
 --------------------------------------------------------------------------------
 
 telegram:onInit(function(config)
+    -- channels first: without a token they answer "bot not connected"
+    offerChannels(config)
+
     if not config.botToken or config.botToken == "" then
         telegram:log("error", "botToken is required")
         return
@@ -269,6 +402,7 @@ telegram:onInit(function(config)
 end)
 
 telegram:onCleanup(function()
+    registered = {}
     if updatePoller then
         updatePoller:stop()
     end
