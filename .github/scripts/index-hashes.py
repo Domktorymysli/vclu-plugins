@@ -5,9 +5,13 @@ read from the tag, so vclu installs only the files of that tag.
 The files are those vclu downloads: plugin.json, its "files" (else init.lua) and its "form".
 A listing without a tag, or whose files cannot be read at it, keeps what it had; it is
 reported and the script exits 1 (vclu installs no official plugin without digests).
+
+The digests of a listing's "screenshots" are of the files as they are now, not at the tag:
+a new picture needs no new version.
 """
 import hashlib
 import json
+import pathlib
 import subprocess
 import sys
 
@@ -39,6 +43,9 @@ def main(path="plugins.json"):
         index = json.load(f)
     problems = []
     for p in index["plugins"]:
+        for s in p.get("screenshots") or []:
+            img = pathlib.Path(path).parent / p.get("path", "") / s["file"]
+            s["sha256"] = hashlib.sha256(img.read_bytes()).hexdigest()
         tag = p.get("tag")
         if not tag or not tagged(tag):
             problems.append(f"{p['id']}: no tag {tag or ''}".rstrip())

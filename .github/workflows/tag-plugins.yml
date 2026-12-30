@@ -3,7 +3,7 @@ name: Tag plugin releases
 on:
   push:
     branches: [main]
-    paths: ['plugins/*/plugin.json', 'plugins.json']
+    paths: ['plugins/*/plugin.json', 'plugins/*/screenshots/**', 'plugins.json']
   workflow_dispatch: # fills in sha256 for tags made before it existed
 
 permissions:

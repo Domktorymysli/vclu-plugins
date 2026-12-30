@@ -1400,3 +1400,20 @@ A listing may give `"sha256": {"plugin.json": "…", "init.lua": "…"}`, the di
 file the version downloads (plugin.json, `files` or else init.lua, and `form`). vclu then
 installs only files that match, all of them. The official repository always gives them:
 `.github/scripts/index-hashes.py` writes them from each version's tag when it is tagged.
+
+### Screenshots in the store
+
+A picture shows what a plugin does. Up to 2 go into the plugin's entry in
+`plugins.json` (not into `plugin.json`):
+
+```json
+"screenshots": [
+  { "file": "screenshots/main.png", "caption": { "pl": "Panel", "en": "Dashboard" } }
+]
+```
+
+Each is a `.png`, `.jpg` or `.webp` of at most 300 KB in the plugin's directory, with an optional
+one-line caption of up to 80 characters. No SVG. Use made-up data: no names, addresses or camera
+pictures of a real home. In this repository the workflow writes their `sha256` after the merge; in
+your own run `.github/scripts/index-hashes.py` or add it by hand, as vclu shows only pictures that
+have it. A new picture needs no new plugin version, and nobody downloads it with the plugin.
