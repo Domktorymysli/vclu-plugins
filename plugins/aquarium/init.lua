@@ -1,5 +1,10 @@
 --[[
-    Akwarium for vclu: a dashboard widget drawing an aquarium that lives with the house. The fish
+    Akwarium for vclu. The main widget is aquarium.tank: a whole tank seen from the front, planted by
+    a list (scape), under the house's own lamp; every option may be left out, see the README.
+
+        :widget('aquarium.tank', 'akwa', 'Akwarium', {})
+
+    aquarium.aquarium is a simpler, smaller one that lives with the house. The fish
     swim faster in warmer water, the light and the air pump show and switch what they are tied to,
     the heater glows while it heats. Needs no permissions and no configuration in the panel:
     everything is the widget's options, on the user's dashboard.
@@ -25,8 +30,6 @@
     Every option may be left out: without temp no thermometer and the fish swim at one speed,
     without light or pump no button for it. A button switches through the user's own function in
     opts.actions (the plugin never writes to the house); buttons = false draws none.
-
-    aquarium.tank is a whole tank seen from the front, planted by a list (scape): see the README.
 ]]
 
 local plugin = Plugin:new("aquarium", {
@@ -753,8 +756,8 @@ local function minuteOfDay()
     if fast.since then
         return math.floor(((os.time() - fast.since) / (FAST_MIN * 60) * 1440 + 420) % 1440)
     end
-    local t = os.date("*t")
-    return t.hour * 60 + t.min
+    local t = datetime.now() -- the house's zone; os.date is the server's, often UTC
+    return t.hour * 60 + t.minute
 end
 
 local function phase()

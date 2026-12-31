@@ -206,6 +206,7 @@ check("a colour that is none is white", tank.values({ wall = "#fff", light = 1, 
 
 --------------------------------------------------------------------------------
 -- The plugin's own dashboard: the tank under a lamp that follows the day, nothing of the house
+_G.datetime = { now = function() return { hour = 12, minute = 5 } end } -- the house's clock
 local d = env.dashboards.aquarium_zbiornik
 check("own dashboard built", d ~= nil and d.built)
 local w = d and d.widgets.zbiornik
@@ -216,6 +217,12 @@ check("the lamp's level is 0..1", type(lvl) == "number" and lvl >= 0 and lvl <= 
 check("the lamp's colour is #rrggbb", type(color) == "string" and color:match("^#%x%x%x%x%x%x$") ~= nil)
 check("the status names the time", type(status) == "string" and status:match("%d%d:%d%d") ~= nil)
 check("the tank draws with these values", tank.values({ wall = "#8e88a8", light = lvl, light_color = color }).level ~= nil)
+local clock = datetime
+_G.datetime = { now = function() return { hour = 8, minute = 0 } end }
+check("the day follows the house's clock", w.options.status() == "świt, 08:00" and w.options.light() == 0.5)
+_G.datetime = { now = function() return { hour = 23, minute = 30 } end }
+check("dark at night", w.options.status() == "noc, 23:30" and w.options.light() == 0)
+_G.datetime = clock
 local fastBtn = d.widgets.szybko
 check("speeding up the day says so", fastBtn.onTap() == "Doba w 2 minuty" and w.options.status():find("szybko") ~= nil)
 check("tapping again goes back to the clock", fastBtn.onTap() == "Zegar domu" and w.options.status():find("szybko") == nil)

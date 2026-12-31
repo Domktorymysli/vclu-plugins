@@ -2,7 +2,7 @@
   "id": "aquarium",
   "name": "Akwarium",
   "version": "1.2.0",
-  "description": "Akwarium na dashboard: ryby płyną szybciej w cieplejszej wodzie, światło, napowietrzanie i grzałka pokazują stan z domu. Także widok całego zbiornika z lampą, który obsadzasz sam. Po instalacji własny dashboard z całym zbiornikiem i lampą, która idzie za porą dnia",
+  "description": "Cały obsadzony zbiornik na dashboard: ryby, rośliny, skały i lampa, która świeci jak ta prawdziwa. Gotowy po instalacji albo ułożony jak Twoje akwarium. Także prosty widget ze światłem, napowietrzaniem i grzałką",
   "api": 2,
   "requires": {
     "vclu": ">=1.15.0"
