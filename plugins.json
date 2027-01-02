@@ -365,7 +365,17 @@
         "plugin.json": "d74ab807c411a1d0a6c377013fea260e0319ac0ce37324474ff3afc4ed7852c0",
         "init.lua": "f7288a1f781babc9ab5ef976ff0c522d9b2407637f259ab2abcafd495fc3f87c",
         "README.md": "503d7ee91558a549d90dee100db27fe44ba1d50e22dd328c5e690d1e2410330d"
-      }
+      },
+      "screenshots": [
+        {
+          "file": "screenshots/main.png",
+          "caption": {
+            "pl": "Lista zakupów",
+            "en": "The shopping list"
+          },
+          "sha256": "d59751dbe155aa4d4c045d9ae97d9aab0b8798e6eeb42b7a22c4946d4ac40001"
+        }
+      ]
     },
     {
       "id": "boneio",
@@ -414,7 +424,17 @@
         "plugin.json": "002ba33ecbf23363ff237a556e14c8965ffa760f66c4dbc03954ee0ada75759d",
         "init.lua": "10913801c2695db8fb54c77331b5dbdd38c681805c89ede104afc160bf724e4e",
         "README.md": "08db9ca9128b8e921fc1f1188659c3da2d94eb54b44df7594c29765724690204"
-      }
+      },
+      "screenshots": [
+        {
+          "file": "screenshots/main.jpg",
+          "caption": {
+            "pl": "Akwarium świeci tak jak prawdziwa lampa",
+            "en": "The tank is lit as the real lamp"
+          },
+          "sha256": "41c3eb20c643a04e2a24e350579a7fd2f2d253c5d1c646a51dbb80f04b20512d"
+        }
+      ]
     },
     {
       "id": "devices",
@@ -441,7 +461,17 @@
         "init.lua": "f73bfefce761699b537b44e4877409214a30b4a0c0c7712e8c4c33be1a1c399b",
         "README.md": "d7338af7a68c86bf277f4ee85342cafafa869a08b32f90e366129a91dd653e43",
         "README.pl.md": "72ecb9d9e4dc4c771d0e051c2ed538f9bbb9ad7a5d1fd978f62eb94a38de9340"
-      }
+      },
+      "screenshots": [
+        {
+          "file": "screenshots/main.jpg",
+          "caption": {
+            "pl": "Kilka z widgetów urządzeń",
+            "en": "Some of the device widgets"
+          },
+          "sha256": "c8746f96655e34a17d4e06df0c1c0bbb9bd233fbaba363a89ca8567d8619edfa"
+        }
+      ]
     },
     {
       "id": "christmas-tree",
@@ -464,7 +494,17 @@
         "plugin.json": "f89eabbb73c1ba48b2c268d356a527f0044235864a535b6c785fbe02c05dead7",
         "init.lua": "c96b2e099af3ef35a8fa5ea0d87f261103c5f5590816ba0e4479e21e5038987b",
         "README.md": "f2f5660b863c0570733577720d3cf2440aa44ea6920a5fa88c58eeec0855eb0a"
-      }
+      },
+      "screenshots": [
+        {
+          "file": "screenshots/main.jpg",
+          "caption": {
+            "pl": "Choinka z lampkami",
+            "en": "The tree with its lights"
+          },
+          "sha256": "50e62e1175793cb23f28988ad96aff3b1652f61ebf769480f8dda1a9526a7a7c"
+        }
+      ]
     },
     {
       "id": "zadania",
@@ -489,7 +529,25 @@
         "plugin.json": "97abdb5d694548c274c8167a25c0934898b035b1fec7fe56deb25fa13a4df101",
         "init.lua": "236919d83613f413288ece861ba5f8690f19d3b7be7d05c8611aa59d7d25e601",
         "README.md": "1a1eb2979348f9277db283fc64d0dd80b695ed3e02ece9e0c81d7aaaec230cfe"
-      }
+      },
+      "screenshots": [
+        {
+          "file": "screenshots/today.png",
+          "caption": {
+            "pl": "Zadania na dziś",
+            "en": "Jobs for today"
+          },
+          "sha256": "cecaedce322efe48ecb30f182f644ab9560c4913c181b13406d25a1a1f61e947"
+        },
+        {
+          "file": "screenshots/ready.png",
+          "caption": {
+            "pl": "Gotowe zadania do dodania",
+            "en": "Ready jobs to add"
+          },
+          "sha256": "269a15c9817e125deffaf4f6f7693e6034481d97d54337587209c6375d5c50e9"
+        }
+      ]
     },
     {
       "id": "skylight",
@@ -512,7 +570,17 @@
       "sha256": {
         "plugin.json": "9497c293ae59a22c64a427a7fc0a614bb3cc49f5e134501627d9b8ef0b9f63a1",
         "init.lua": "19fadcf0ca44a6a16345263d6c99f3a375eb87644621389d8aee5f6ae95df0a8"
-      }
+      },
+      "screenshots": [
+        {
+          "file": "screenshots/main.png",
+          "caption": {
+            "pl": "Kolor, jasność i harmonogram lamp",
+            "en": "Colour, brightness and schedule of the lamps"
+          },
+          "sha256": "66933aa2b90f0846a6e08ff1a2d7f052c695524b5a74826ee578e5a29a38232c"
+        }
+      ]
     }
   ]
 }

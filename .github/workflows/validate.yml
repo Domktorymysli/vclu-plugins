@@ -25,6 +25,9 @@ jobs:
 
           echo "OK: plugins.json is valid"
 
+      - name: Screenshots of the store
+        run: python3 .github/scripts/check-screenshots.py
+
       - name: Validate plugin manifests
         run: |
           for dir in plugins/*/; do
