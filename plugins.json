@@ -5,7 +5,7 @@
   "description": "Oficjalne pluginy dla Virtual CLU",
   "author": "Domktorymysli",
   "url": "https://github.com/Domktorymysli/vclu-plugins",
-  "updated": "2026-12-30T15:48:46Z",
+  "updated": "2026-12-31T16:36:45Z",
   "plugins": [
     {
       "id": "weather",
@@ -406,7 +406,7 @@
     {
       "id": "aquarium",
       "name": "Akwarium",
-      "version": "1.0.1",
+      "version": "1.2.0",
       "description": "Akwarium na dashboard: ryby, światło, napowietrzanie i grzałka połączone z domem; bez uprawnień",
       "author": "vCLU",
       "path": "plugins/aquarium",
@@ -419,11 +419,11 @@
       "requires": {
         "vclu": ">=1.15.0"
       },
-      "tag": "aquarium-v1.0.1",
+      "tag": "aquarium-v1.2.0",
       "sha256": {
-        "plugin.json": "6919cd1d23fa068fd219bc09134bbdb187c38720a9e9a4c4743400da34d5609d",
-        "init.lua": "ff3cb0e115a7d22dc49517fc41a57e50afc646e03bc0e1125857548eee9e36e6",
-        "README.md": "bd6468dae4845afaaa3ad0a113b2a26437fdbe8c7036dbbf069e541573329e7c"
+        "plugin.json": "002ba33ecbf23363ff237a556e14c8965ffa760f66c4dbc03954ee0ada75759d",
+        "init.lua": "10913801c2695db8fb54c77331b5dbdd38c681805c89ede104afc160bf724e4e",
+        "README.md": "08db9ca9128b8e921fc1f1188659c3da2d94eb54b44df7594c29765724690204"
       },
       "screenshots": [
         {
